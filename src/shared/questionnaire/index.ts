@@ -47,3 +47,11 @@ export const patchSchema = z.discriminatedUnion("step", [
   patchFor("weight"), patchFor("target_weight"), patchFor("activity"),
 ]);
 export type Patch = z.infer<typeof patchSchema>;
+
+// Complete, normalized answers passed to the evaluator after draft validation.
+export const assessmentInputSchema = z.strictObject({
+  ...fields.goal.shape, ...fields.gender.shape, ...fields.age.shape,
+  ...fields.height.shape, ...fields.weight.shape, ...fields.target_weight.shape,
+  ...fields.activity.shape,
+});
+export type AssessmentInput = z.input<typeof assessmentInputSchema>;
