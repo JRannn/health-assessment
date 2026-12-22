@@ -84,6 +84,11 @@ try {
   const sub = await db.subscription.findFirstOrThrow();
   await assert.rejects(db.subscription.update({where:{id:sub.id},data:{userId}}),{code:"P2003"});
   await assert.rejects(db.subscription.update({where:{id:sub.id},data:{expiresAt:sub.startsAt}}),/23514|check constraint/i);
+  Object.assign(process.env,{DATABASE_URL:url,DIRECT_URL:url,APP_ORIGIN:"https://assessment.test",
+    COOKIE_SECURE:"true",SESSION_TTL_DAYS:"30",MAX_BODY_BYTES:"16384"});
+  const {exercise} = await import("./persistence.mjs");
+  await exercise(second);
+  if (process.argv.includes("--http")) run("tests/smoke.mjs","--persistence");
   console.log("PostgreSQL 16: migration, reseed, entitlements and constraints passed");
 } finally {
   await db.$disconnect();

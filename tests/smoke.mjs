@@ -30,6 +30,25 @@ try {
   assert.equal(page.status, 200);
   assert.match(await page.text(), /健康测评/);
   console.log("首页及存活探针通过");
+  if (process.argv.includes("--persistence")) {
+    assert.match(process.env.DATABASE_URL ?? "", /^postgresql:\/\/postgres:[a-f0-9]{48}@127\.0\.0\.1:\d+\/health_test$/);
+    const headers = {"Content-Type":"application/json",origin:process.env.APP_ORIGIN};
+    const session = await fetch(base+"/api/sessions",{method:"POST",headers,body:"{}"});
+    assert.equal(session.status,201);
+    headers.cookie = session.headers.get("set-cookie").split(";")[0];
+    const {currentAssessment:{id}} = await session.json();
+    const path = base+"/api/assessments/"+id;
+    const patch = await fetch(path,{method:"PATCH",headers,
+      body:JSON.stringify({step:"age",data:{age:32},version:1})});
+    assert.equal(patch.status,200);
+    assert.equal((await patch.json()).version,2);
+    const restored = await fetch(base+"/api/sessions/current",{headers});
+    assert.equal((await restored.json()).currentAssessment.id,id);
+    const detail = await fetch(path,{headers});
+    assert.equal((await detail.json()).answers.age,32);
+    const conflict = await fetch(base+"/api/assessments",{method:"POST",headers,body:"{}"});
+    assert.equal(conflict.status,409);
+  }
 } finally {
   if (server.exitCode === null) server.kill();
 }

@@ -1,6 +1,6 @@
 # 健康测评
 
-已完成开发预览、共享问卷规则、健康算法公共契约与数据库迁移。业务 API 尚未接入。
+已完成开发预览、共享问卷规则、健康算法公共契约与数据库迁移。已接入匿名会话、测评保存与恢复。提交计算、结果页和支付接口尚未接入。
 
 使用 Node.js 24 和 npm。运行 npm ci 安装锁定依赖，npm run dev 启动本地开发。访问 http://localhost:3000 和 /api/health。当前无需数据库或环境变量。后续本地配置参照 .env.example，线上必须使用安全 Cookie，模拟支付仅限演示。
 
@@ -8,7 +8,7 @@
 - npm run check 依次执行 ESLint、类型检查和测试。
 - npm run build 构建生产版本，npm start 启动。
 
-集成测试使用随机本地端口和独立临时数据库，覆盖重复迁移、样例初始化、唯一性、外键及范围约束，不读取业务库数据。并发提交、支付接口和会员字段隔离等业务实现后再验证。
+集成测试使用随机本地端口和独立临时数据库，覆盖重复迁移、样例初始化、唯一性、外键及范围约束，不读取业务库数据。已验证并发分步写入，最终提交、支付接口和会员字段隔离待对应业务实现后验证。
 
 [项目流程记录](docs/项目流程记录.md)
 生产构建完成后运行 npm run smoke。脚本使用临时本地端口检查首页和存活接口，结束时关闭服务。
@@ -35,3 +35,19 @@ erDiagram
   users ||--o{ subscriptions : holds
   plans ||--o{ subscriptions : defines
 ```
+
+## 第四阶段 · 会话与持久化
+
+开发时将 APP_ORIGIN 设置为浏览器实际访问的源（含协议和端口），本地 HTTP 使用 COOKIE_SECURE=false。部署时使用 HTTPS。写请求带 application/json。浏览器使用 sid Cookie 及匹配的 Origin，非浏览器可用 Authorization: Bearer <sessionId>。不要把凭证写入日志或 URL。
+
+| 方法 | 路径 | 行为 |
+|---|---|---|
+| POST | /api/sessions | 传空对象，首次建立会话和草稿返回 201，复用返回 200 |
+| GET | /api/sessions/current | 获取当前测评摘要及会员有效状态 |
+| GET | /api/assessments/:id | 获取已保存答案、步骤进度和版本号 |
+| PATCH | /api/assessments/:id | 保存单步答案，例如 {"step":"age","data":{"age":32},"version":1} |
+| POST | /api/assessments | 传空对象申请重测。已有草稿返回 409 及 currentAssessmentId |
+
+每次保存使用服务端最近返回的 version。相同值原样重放最多容忍一个版本差，其他版本冲突返回 409 VERSION_CONFLICT，客户端重新拉取并提示用户核对。维持体重时跳过目标体重并同步派生，切回增减重后须重填目标。完成所有步骤后 canSubmit 为 true，最终计算将在后续接入。
+
+npm run check 通过真实 PostgreSQL 调用 Route Handler。先运行 npm run build 再运行 npm run test:http，可在独立临时数据库中启动生产服务，额外检查五个 HTTP 接口。
