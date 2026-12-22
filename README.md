@@ -1,8 +1,8 @@
-# 健康测评
+# 睿迄科技 · 健康测评
 
-已完成开发预览、共享问卷规则、健康算法公共契约与数据库迁移。已接入匿名会话、测评保存与恢复。已支持会员鉴权、模拟支付及报告查询。提交计算由 health-eval@1.0.0 完成。
+已实现桌面和移动端问卷、结果页、支付弹窗及体重预测曲线。已接入匿名会话、测评保存与恢复。已支持会员鉴权、模拟支付及报告查询。提交计算由 health-eval@1.0.0 完成。
 
-使用 Node.js 24 和 npm。运行 npm ci 安装锁定依赖，npm run dev 启动本地开发。访问 http://localhost:3000 和 /api/health。首页和存活探针无需数据库，业务接口需要下方数据库配置。后续本地配置参照 .env.example，线上必须使用安全 Cookie，模拟支付仅限演示。
+使用 Node.js 24 和 npm。运行 npm ci 安装锁定依赖，npm run dev 启动本地开发。访问 http://localhost:3000 和 /api/health。首页会自动检查会话，完整体验需要下方数据库配置。后续本地配置参照 .env.example，线上必须使用安全 Cookie，模拟支付仅限演示。
 
 - npm test 依次运行单元测试和临时 PostgreSQL 16 集成验证。可分开运行 npm run test:unit 和 npm run test:integration。
 - npm run check 依次执行 ESLint、类型检查和测试。
@@ -87,3 +87,11 @@ curl -sS "$REPORT" -H "$AUTH"
 ```
 
 客户端每次购买生成独立 eventId（8–64 个 ASCII 字母、数字、下划线、冒号或连字符），断线重试沿用原值。也可通过 Idempotency-Key 请求头传递，两处同时传递时必须相同。新事件从当前有效期末顺延，购买成功时同步延长当前会话。旧事件返回的是原订单信息，当前权限请读取 subscription 接口。
+
+## 第七阶段 · 浏览器验证
+
+运行 npm run build 后执行 npm run test:ui。测试自动创建 PostgreSQL 16 临时实例和本机生产服务器，使用 Playwright 启动无头浏览器。Windows 默认使用本机 Chrome，可设置 BROWSER_CHANNEL=msedge。其他系统默认使用 Playwright Chromium，需要事先运行 npx playwright install chromium。截图写入 test-results，不提交到 Git。
+
+- 1440 × 900 桌面路径验证减重目标、错误方向提示、返回检查、七步提交、会员曲线与重测。
+- 390 × 844 手机视口验证维持目标自动跳题、六步提交、报告隐藏曲线与重测。
+- 两条路径均验证中途刷新、原始公制数值恢复、模拟支付以及刷新后再次打开会员报告。自动化覆盖 Chrome 视口，不代表真实 iOS 或 Android 设备兼容性。

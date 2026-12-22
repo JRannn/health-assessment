@@ -92,6 +92,10 @@ try {
   await payments(second);
   const {submission} = await import("./submission.mjs");
   await submission(second);
+  if (process.argv.includes("--ui")) {
+    const {browserTest} = await import("./ui.mjs");
+    await browserTest();
+  }
   if (process.argv.includes("--http")) {
     run("tests/smoke.mjs","--persistence");
     console.log("HTTP session, persistence and preview → /pay → full passed");

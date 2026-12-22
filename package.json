@@ -15,7 +15,8 @@
     "db:seed": "node --import tsx --env-file-if-exists=.env prisma/seed.ts",
     "test:integration": "node --import tsx tests/database.mjs",
     "test:unit": "vitest run",
-    "test:http": "node --import tsx tests/database.mjs --http"
+    "test:http": "node --import tsx tests/database.mjs --http",
+    "test:ui": "node --import tsx tests/database.mjs --ui"
   },
   "type": "module",
   "dependencies": {
@@ -28,6 +29,7 @@
   },
   "private": true,
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
