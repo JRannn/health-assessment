@@ -48,6 +48,26 @@ try {
     assert.equal((await detail.json()).answers.age,32);
     const conflict = await fetch(base+"/api/assessments",{method:"POST",headers,body:"{}"});
     assert.equal(conflict.status,409);
+    const auth = {"Content-Type":"application/json",authorization:"Bearer "+process.env.HTTP_TEST_SID};
+    const report = base+"/api/assessments/"+process.env.HTTP_TEST_REPORT+"/result";
+    const read = async url => {
+      const response = await fetch(url,{headers:auth,signal:AbortSignal.timeout(5000)});
+      assert.equal(response.status,200);
+      return response.json();
+    };
+    assert.equal((await read(report)).access,"preview");
+    const {plans} = await read(base+"/api/plans");
+    const purchase = {method:"POST",headers:auth,
+      body:JSON.stringify({planCode:plans[0].code,eventId:"http_test_event"})};
+    const first = await fetch(base+"/pay",purchase);
+    assert.equal(first.status,201);
+    const second = await fetch(base+"/api/pay",purchase);
+    assert.equal(second.status,200);
+    assert.deepEqual((await second.json()).subscription,(await first.json()).subscription);
+    assert.equal((await read(base+"/api/subscription")).active,true);
+    const unlocked = await read(report);
+    assert.equal(unlocked.access,"full");
+    assert.equal(unlocked.details.curve.length,18);
   }
 } finally {
   if (server.exitCode === null) server.kill();

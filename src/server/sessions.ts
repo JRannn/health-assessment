@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { db } from "./db.ts";
 import { ApiError, sidCookie } from "./http.ts";
 import { progress } from "./assessments.ts";
@@ -18,12 +19,12 @@ export async function authenticate(req: Request) {
   return {session,token};
 }
 
-export async function subscription(userId: string, now = new Date()) {
-  const sub = await db.subscription.findFirst({
+export async function subscription(userId: string, now = new Date(), client: Prisma.TransactionClient = db) {
+  const sub = await client.subscription.findFirst({
     where:{userId,status:"active",startsAt:{lte:now},expiresAt:{gt:now}},
-    orderBy:{expiresAt:"desc"},select:{planCode:true,expiresAt:true},
+    orderBy:{expiresAt:"desc"},select:{planCode:true,startsAt:true,expiresAt:true},
   });
-  return {active:!!sub,planCode:sub?.planCode ?? null,expiresAt:sub?.expiresAt ?? null};
+  return {active:!!sub,startsAt:sub?.startsAt ?? null,planCode:sub?.planCode ?? null,expiresAt:sub?.expiresAt ?? null};
 }
 
 export async function sessionResponse(req: Request, create: boolean) {
@@ -50,6 +51,6 @@ export async function sessionResponse(req: Request, create: boolean) {
     include:{assessments:true},
   });
   return Response.json({sessionId:token,expiresAt,currentAssessment:progress(user.assessments[0]),
-    subscription:{active:false,planCode:null,expiresAt:null}},
+    subscription:{active:false,startsAt:null,planCode:null,expiresAt:null}},
     {status:201,headers:{"Set-Cookie":sidCookie(token,ttl)}});
 }

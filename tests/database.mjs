@@ -88,7 +88,14 @@ try {
     COOKIE_SECURE:"true",SESSION_TTL_DAYS:"30",MAX_BODY_BYTES:"16384"});
   const {exercise} = await import("./persistence.mjs");
   await exercise(second);
-  if (process.argv.includes("--http")) run("tests/smoke.mjs","--persistence");
+  const {payments} = await import("./payments.mjs");
+  await payments(second);
+  if (process.argv.includes("--http")) {
+    process.env.HTTP_TEST_SID = second.FREE_SESSION_ID;
+    process.env.HTTP_TEST_REPORT = second.FREE_ASSESSMENT_ID;
+    run("tests/smoke.mjs","--persistence");
+    console.log("HTTP session, persistence and preview → /pay → full passed");
+  }
   console.log("PostgreSQL 16: migration, reseed, entitlements and constraints passed");
 } finally {
   await db.$disconnect();
