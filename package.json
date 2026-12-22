@@ -12,10 +12,10 @@
     "smoke": "node tests/smoke.mjs",
     "db:generate": "prisma generate",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "node --env-file-if-exists=.env prisma/seed.ts",
-    "test:integration": "node tests/database.mjs",
+    "db:seed": "node --import tsx --env-file-if-exists=.env prisma/seed.ts",
+    "test:integration": "node --import tsx tests/database.mjs",
     "test:unit": "vitest run",
-    "test:http": "node tests/database.mjs --http"
+    "test:http": "node --import tsx tests/database.mjs --http"
   },
   "type": "module",
   "dependencies": {
@@ -35,6 +35,7 @@
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.3",
     "prisma": "^6.19.3",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2"
   }

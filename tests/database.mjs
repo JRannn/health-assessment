@@ -32,7 +32,7 @@ function run(...args) {
     env:{...process.env,DATABASE_URL:url,DIRECT_URL:url,ALLOW_MOCK_PAY:"true"}});
 }
 function seed() {
-  const output = run("prisma/seed.ts");
+  const output = run("--import","tsx","prisma/seed.ts");
   return Object.fromEntries(output.trim().split(/\r?\n/).map(line => line.split("=")));
 }
 try { await pg.initialise(); } finally { if (share) await rm(share,{recursive:true}); }
@@ -90,9 +90,9 @@ try {
   await exercise(second);
   const {payments} = await import("./payments.mjs");
   await payments(second);
+  const {submission} = await import("./submission.mjs");
+  await submission(second);
   if (process.argv.includes("--http")) {
-    process.env.HTTP_TEST_SID = second.FREE_SESSION_ID;
-    process.env.HTTP_TEST_REPORT = second.FREE_ASSESSMENT_ID;
     run("tests/smoke.mjs","--persistence");
     console.log("HTTP session, persistence and preview → /pay → full passed");
   }

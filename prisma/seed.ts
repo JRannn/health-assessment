@@ -2,28 +2,16 @@ import { createHash, randomBytes } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
 import { resultRecord } from "../src/server/resultRecord.ts";
-import type { HealthResult } from "../src/shared/health";
+import { evaluateHealth } from "../src/domain/algorithm/index.ts";
 
 const plan = {code:"demo_30d", name:"30 天体验会员", durationDays:30, priceCents:2499, currency:"SGD"};
 const day = 86400000;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-// Design example A. Replace this fixture with the shared evaluator in stage 3.
-function example(now: Date): HealthResult {
-  const date = (offset: number) => new Date(Math.floor(+now / day) * day + offset * day).toISOString().slice(0,10);
-  const weights = [65,64.70,64.41,64.11,63.81,63.51,63.22,62.92,62.62,62.32,62.03,61.73,61.43,61.14,60.84,60.54,60.24,60];
-  const offsets = [...Array.from({length:17}, (_,i) => i * 7), 118];
-  return {
-    algorithmVersion:"health-eval@1.0.0",
-    bmi:22.49, bmiCategory:"normal" as const, bmrKcal:1392, tdeeKcal:2157,
-    dailyKcal:1830, dailyAdjustmentKcal:-327, estimatedWeeklyRateKg:0.30,
-    weightChangeKg:-5, durationDays:118, targetDate:date(118),
-    curve:offsets.map((dayOffset,i) => ({
-      dayOffset, date:date(dayOffset),
-      weightKg:weights[i],
-    })),
-  };
-}
+const sample = {
+  primaryGoal:"lose_weight",gender:"female",age:32,heightCm:170,
+  currentWeightKg:65,targetWeightKg:60,activityLevel:"moderate",
+} as const;
 
 export async function seed(db: PrismaClient, now = new Date()) {
   return db.$transaction(async tx => {
@@ -43,9 +31,8 @@ export async function seed(db: PrismaClient, now = new Date()) {
       const assessment = await tx.assessment.upsert({
         where:{id}, update:{}, create:{
           id,userId,version:9,status:"completed",submittedAt:now,
-          primaryGoal:"lose_weight",gender:"female",age:32,heightCm:170,
-          currentWeightKg:65,targetWeightKg:60,activityLevel:"moderate",
-          result:{create:resultRecord(example(now),now)},
+          ...sample,
+          result:{create:resultRecord(evaluateHealth(sample,now),now)},
         },
       });
       if (role==="PAID") {

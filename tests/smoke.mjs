@@ -48,8 +48,23 @@ try {
     assert.equal((await detail.json()).answers.age,32);
     const conflict = await fetch(base+"/api/assessments",{method:"POST",headers,body:"{}"});
     assert.equal(conflict.status,409);
-    const auth = {"Content-Type":"application/json",authorization:"Bearer "+process.env.HTTP_TEST_SID};
-    const report = base+"/api/assessments/"+process.env.HTTP_TEST_REPORT+"/result";
+    let version = 2;
+    for (const [step,data] of [
+      ["goal",{primaryGoal:"lose_weight"}],["gender",{gender:"female"}],
+      ["height",{heightCm:170}],["weight",{currentWeightKg:65}],
+      ["target_weight",{targetWeightKg:60}],["activity",{activityLevel:"moderate"}],
+    ]) {
+      const saved = await fetch(path,{method:"PATCH",headers,body:JSON.stringify({step,data,version})});
+      assert.equal(saved.status,200);
+      version = (await saved.json()).version;
+    }
+    const submit = await fetch(path+"/submit",{method:"POST",headers,body:JSON.stringify({version})});
+    assert.equal(submit.status,200);
+    const receipt = await submit.json();
+    assert.equal(receipt.version,9);
+    assert.equal(receipt.alreadySubmitted,false);
+    const auth = headers;
+    const report = base + receipt.resultUrl;
     const read = async url => {
       const response = await fetch(url,{headers:auth,signal:AbortSignal.timeout(5000)});
       assert.equal(response.status,200);
@@ -68,6 +83,9 @@ try {
     const unlocked = await read(report);
     assert.equal(unlocked.access,"full");
     assert.equal(unlocked.details.curve.length,18);
+    assert.equal(unlocked.summary.bmi,22.49);
+    assert.equal(unlocked.details.dailyKcal,1830);
+    assert.equal(unlocked.details.durationDays,118);
   }
 } finally {
   if (server.exitCode === null) server.kill();

@@ -4,7 +4,7 @@ import { stepsFor, targetAfterEdit, type Patch } from "../shared/questionnaire/i
 import { db } from "./db.ts";
 import { ApiError } from "./http.ts";
 
-function answers(a: Assessment) {
+export function answers(a: Assessment) {
   return {
     primaryGoal:a.primaryGoal ?? undefined,
     secondaryGoals:a.primaryGoal ? a.secondaryGoals : undefined,
