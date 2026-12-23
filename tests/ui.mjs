@@ -68,6 +68,22 @@ export async function browserTest() {
 
           const body=page.locator(".quiz .sheetBody");
           const height=await body.evaluate(el=>el.offsetHeight);
+          const thumb=await page.locator(".scrollRail>div").boundingBox();
+          const x=thumb.x+thumb.width/2,y=thumb.y+thumb.height/2;
+          const startY=await page.evaluate(()=>scrollY);
+          await page.mouse.move(x,y);
+          await page.mouse.down();
+          await page.mouse.move(x,y+22,{steps:5});
+          await page.waitForFunction(h=>document.querySelector(".quiz .sheetBody").offsetHeight<h-30,height);
+          assert.equal(await page.evaluate(()=>scrollY),startY);
+          assert.ok(await body.evaluate(el=>{
+            const box=el.getBoundingClientRect();
+            const edge=document.elementsFromPoint(innerWidth/2,box.bottom-2);
+            return edge.includes(el.querySelector(".panel"))&&Math.abs(el.closest(".sheet").nextElementSibling.getBoundingClientRect().top-box.bottom)<2;
+          }));
+          await page.mouse.move(x,y,{steps:5});
+          await page.mouse.up();
+          await page.waitForFunction(h=>Math.abs(document.querySelector(".quiz .sheetBody").offsetHeight-h)<2,height);
           for(const [x,y,delta,offset] of [[720,32,40,40],[8,400,40,80],[720,325,40,120],[720,100,-40,80]]){
             await page.mouse.move(x,y);
             await page.mouse.wheel(0,delta);
@@ -78,7 +94,13 @@ export async function browserTest() {
         assert.ok(await page.locator(".advance").getByText("点击继续",{exact:false}).isVisible());
         try {
           if(mobile)await click(/点击继续/);
-          else await page.mouse.wheel(0,await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight+2));
+          else {
+            const thumb=await page.locator(".scrollRail>div").boundingBox();
+            await page.mouse.move(thumb.x+4,thumb.y+8);
+            await page.mouse.down();
+            await page.mouse.move(thumb.x+4,thumb.y+160,{steps:12});
+            await page.mouse.up();
+          }
           await page.getByRole("button",{name:/女性/}).first().waitFor({timeout:3000});
           await click(/女性/);
           await click(/点击继续/);

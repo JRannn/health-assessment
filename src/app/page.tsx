@@ -58,6 +58,7 @@ function Membership({start,busy}:{start:()=>void;busy:boolean}){
 
 export default function Home(){
   const [draft,update] = useState<Draft>();
+  const railDrag=useRef<{id:number;y:number;scale:number}|null>(null);
   const scrollChange=useRef(false);
   const [fraction,setFraction]=useState(0);
   const [step,go] = useState<Step>();
@@ -216,7 +217,7 @@ export default function Home(){
     if(!stack||!header)return;
     const intro=()=>stack.getBoundingClientRect().top-header.getBoundingClientRect().bottom;
     let distance=0, length=0;
-    function move(event:WheelEvent|TouchEvent,delta:number){
+    function move(event:Event,delta:number){
       if(!delta||!event.cancelable)return;
       const body=stack?.querySelector<HTMLElement>(".quiz .sheetBody");
       const form=body?.querySelector<HTMLFormElement>("form[data-ready=true]");
@@ -267,16 +268,18 @@ export default function Home(){
       else prev?.click();
       distance=0;
     }
-    function wheel(e:WheelEvent){
-      if(e.ctrlKey||e.metaKey||e.shiftKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
-      if(!e.cancelable||e.defaultPrevented)return;
-      const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1);
+    function routeScroll(e:Event,delta:number){
       move(e,delta);
-      // Route ordinary scrolling to the viewport regardless of the hovered control.
       if(!e.defaultPrevented){
         e.preventDefault();
         window.scrollBy({top:delta,behavior:"instant"});
       }
+    }
+    function wheel(e:WheelEvent){
+      if(e.ctrlKey||e.metaKey||e.shiftKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
+      if(!e.cancelable||e.defaultPrevented)return;
+      const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1);
+      routeScroll(e,delta);
     }
     let touch:Touch|undefined;
     function startTouch(e:TouchEvent){
@@ -289,18 +292,69 @@ export default function Home(){
         move(e,touch.clientY-point.clientY);
       touch=point;
     }
+    const rail=document.querySelector<HTMLElement>(".scrollRail");
+    const thumb=rail?.firstElementChild as HTMLElement|undefined;
+    if(!rail||!thumb)return;
+    // Reserve one virtual scroll segment for each panel transition.
+    const unit=()=>Math.max(1,stack.querySelector(".quiz .sheetBody > div")?.scrollHeight??1);
+    function measure(){
+      const size=unit();
+      const range=document.documentElement.scrollHeight-innerHeight+(route.length-1)*size;
+      const height=Math.max(36,innerHeight*innerHeight/(range+innerHeight));
+      const travel=Math.max(1,innerHeight-height);
+      const top=travel*(scrollY+index*size+distance)/Math.max(1,range);
+      return {height,top,scale:range/travel};
+    }
+    function paint(){
+      const {height,top}=measure();
+      thumb!.style.height=height+"px";
+      thumb!.style.transform="translateY("+top+"px)";
+    }
+    function grab(e:PointerEvent){
+      if(e.button!==0)return;
+      const {top,height,scale}=measure();
+      rail!.setPointerCapture(e.pointerId);
+      railDrag.current={id:e.pointerId,y:e.clientY,scale};
+      if(e.target!==thumb)routeScroll(e,(e.clientY-top-height/2)*scale);
+      else e.preventDefault();
+    }
+    function slide(e:PointerEvent){
+      const drag=railDrag.current;
+      if(!drag||drag.id!==e.pointerId||!rail!.hasPointerCapture(e.pointerId))return;
+      const delta=(e.clientY-drag.y)*drag.scale;
+      drag.y=e.clientY;
+      if(delta)routeScroll(e,delta);
+      paint();
+    }
+    function release(){railDrag.current=null}
+    const observer=new ResizeObserver(paint);
+    observer.observe(stack);
+    observer.observe(stack.querySelector(".quiz .sheetBody")!);
+    rail.addEventListener("pointerdown",grab);
+    rail.addEventListener("pointermove",slide);
+    rail.addEventListener("lostpointercapture",release);
+    window.addEventListener("scroll",paint);
+    window.addEventListener("resize",paint);
+    paint();
     window.addEventListener("wheel",wheel,{capture:true,passive:false});
     stack.addEventListener("touchstart",startTouch,{passive:true});
     stack.addEventListener("touchmove",drag,{passive:false});
     return ()=>{
+      observer.disconnect();
+      rail.removeEventListener("pointerdown",grab);
+      rail.removeEventListener("pointermove",slide);
+      rail.removeEventListener("lostpointercapture",release);
+      window.removeEventListener("scroll",paint);
+      window.removeEventListener("resize",paint);
       window.removeEventListener("wheel",wheel,true);
       stack.removeEventListener("touchstart",startTouch);
       stack.removeEventListener("touchmove",drag);
     };
-  },[step,busy]);
+  },[step,busy,index,route.length]);
 
 
   return <main className="landing">
+    {step&&<div className="scrollRail" aria-hidden="true"><div/></div>}
     <header><div className="brand"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#104e43"/><circle cx="26" cy="12" r="4" fill="#ff935d"/><path d="M7 28L16 14l9 14m-6 0 6-9 7 9" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round"/></svg>睿迄科技</div>
       {(step||report)&&<span className={report?"privacy reportLabel":"privacy"}>{report?"健康报告":saving?"正在保存…":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
     {!report&&<article className="welcome">

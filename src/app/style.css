@@ -236,8 +236,9 @@ article{border-radius:22px;box-shadow:none}
 
 .restart{display:inline-flex;align-items:center;gap:8px}
 .stack{overflow-anchor:none}
-.sheetBody{display:grid;grid-template-rows:0fr}
-.sheetBody>div{min-height:0;overflow:hidden}
+/* Clip at the panel boundary, not at the fractional inner grid track. */
+.sheetBody{display:grid;grid-template-rows:0fr;overflow:clip}
+.sheetBody>div{min-height:0}
 .quiz .sheetBody{grid-template-rows:1fr}
 @media(prefers-reduced-motion:no-preference){
  .stack:has(.sheetBody[inert] .panel) .sheetBody{transition:grid-template-rows .55s cubic-bezier(.22,.68,.28,1)}
@@ -245,3 +246,12 @@ article{border-radius:22px;box-shadow:none}
  .restart:hover svg{transform:rotate(-55deg)}
 }
 .forecast svg{display:block;width:100%;height:auto;overflow:visible}
+
+.scrollRail{display:none}
+@media (any-pointer:fine){
+  html:has(.scrollRail){scrollbar-width:none}
+  html:has(.scrollRail)::-webkit-scrollbar{display:none}
+  .scrollRail{display:block;position:fixed;inset:0 0 0 auto;width:15px;z-index:10;touch-action:none;user-select:none}
+  .scrollRail>div{margin:0 3px;border-radius:10px;background:#54726888}
+  .scrollRail:hover>div,.scrollRail:active>div{background:#547268}
+}
