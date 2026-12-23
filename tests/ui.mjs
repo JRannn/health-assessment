@@ -36,47 +36,112 @@ export async function browserTest() {
       try {
         await page.goto(base);
         await page.getByRole("button",{name:/开始测评/}).waitFor();
+        assert.equal(await page.locator("#membership").count(),0);
         await snap("home");
         await click(/开始测评/);
         await click(mobile?/维持体重/:/减重/);
         await click(/改善体态/);
         await snap("goal");
-        await click(/下一步/);
+        if(mobile){
+          const tab=page.locator(".advance");
+          await tab.scrollIntoViewIfNeeded();
+          await tab.evaluate(target=>{
+            const touch=y=>new Touch({identifier:1,target,clientX:160,clientY:y});
+            target.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[touch(500)]}));
+            target.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[touch(395)]}));
+          });
+        }else {
+          await page.locator(".advance").scrollIntoViewIfNeeded();
+          await page.mouse.move(720,400);
+          await page.mouse.wheel(0,120);
+        }
         await click(/女性/);
-        await click(/下一步/);
+        await click(/下滚或上滑继续/);
+        const ruler=page.getByRole("slider");
+        await ruler.waitFor();
+        await page.waitForTimeout(600);
+        const box=await ruler.boundingBox();
+        await page.mouse.move(box.x+100,box.y+10);
+        await page.mouse.down();
+        await page.mouse.move(box.x+70,box.y+10,{steps:5});
+        await page.mouse.up();
+        assert.equal(await page.getByLabel("年龄").inputValue(),"35");
         await page.getByLabel("年龄").fill("32");
-        await click(/下一步/);
+        await click(/下滚或上滑继续/);
         await page.getByLabel("身高").waitFor();
+        if(mobile)await click(/年龄.*32.*编辑/);
+        else {
+          await page.waitForTimeout(620);
+          await page.mouse.wheel(0,-120);
+          await page.getByLabel("年龄").waitFor();
+        }
+        assert.equal(await page.getByLabel("年龄").inputValue(),"32");
+        await page.getByLabel("年龄").fill("33");
+        if(mobile)await click(/下滚或上滑继续/);
+        else {
+          await page.locator(".advance").scrollIntoViewIfNeeded();
+          await page.mouse.wheel(0,120);
+          await page.getByLabel("身高").waitFor();
+          await page.mouse.wheel(0,80);
+          await page.waitForTimeout(300);
+          assert.ok(await page.getByLabel("身高").isVisible());
+        }
+        await page.getByRole("button",{name:/年龄.*33.*编辑/}).waitFor();
         await page.reload();
         await click(/继续测评/);
         await page.getByLabel("身高").fill("170");
         await click(/^in$/);
         await click(/^cm$/);
         assert.equal(await page.getByLabel("身高").inputValue(),"170");
-        await click(/下一步/);
+        await click(/下滚或上滑继续/);
         await page.getByLabel("当前体重").fill("65");
-        await click(/下一步/);
+        await click(/下滚或上滑继续/);
         if(!mobile){
           await page.getByLabel("目标体重").fill("70");
           await page.getByText(/目标需要比当前体重/).waitFor();
           await page.getByLabel("目标体重").fill("60");
-          await click(/下一步/);
+          await click(/下滚或上滑继续/);
         }
-        await click(/返回/);
+        await click(mobile?/当前体重.*编辑/:/目标体重.*编辑/);
         assert.equal(await page.getByLabel(mobile?"当前体重":"目标体重").inputValue(),mobile?"65":"60");
-        await click(/下一步/);
+        await click(/下滚或上滑继续/);
         await click(/每周 3/);
         await click(/提交并生成/);
         await page.getByText("免费报告").waitFor();
+        await page.locator("#membership").getByText(/¥24.99/).waitFor();
+        assert.equal(await page.getByText(/示例数据/).count(),0);
+        assert.equal(await page.locator(".energy").count(),0);
+        assert.equal(await page.getByRole("button",{name:/暂停动效|继续动效/}).count(),0);
+        await page.locator(".frost").waitFor();
+        const score=page.locator(".report .score");
+        await score.scrollIntoViewIfNeeded();
+        assert.equal(await score.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+        await page.waitForTimeout(1200);
+        await page.locator(".report").screenshot({path:"test-results/"+(mobile?"mobile":"desktop")+"-baseline.png"});
+        assert.equal(await page.locator(".report .forecast").count(),0);
         await snap("preview");
-        await click(/解锁完整报告/);
+        await click(/订阅并解锁/);
         await page.getByRole("dialog").waitFor();
         await snap("pay");
         await click(/确认模拟支付/);
         await page.getByText("会员报告").waitFor();
         await page.reload();
         await page.getByText("会员报告").waitFor();
-        assert.equal(await page.locator(".report svg").count(),mobile?0:1);
+        assert.equal(await page.locator(".report svg[role=img]").count(),1);
+        assert.equal(await page.locator(".example").count(),0);
+        await page.locator(".energy").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(1600);
+        assert.equal(await page.getByRole("button",{name:/暂停动效|继续动效/}).count(),0);
+        if(!mobile){
+          const glow=page.locator(".report svg[role=img]");
+          await glow.scrollIntoViewIfNeeded();
+          await page.waitForFunction(()=>parseFloat(getComputedStyle(document.querySelector(".trail")).offsetDistance)>2);
+        }
+        await page.getByText(mobile?"体重维持参考线":"体重变化预测").waitFor();
+        assert.ok(await page.locator(".forecast polyline").evaluate(line=>line.getTotalLength()>0));
+        await page.locator(".forecast").scrollIntoViewIfNeeded();
+        await page.waitForTimeout(1550);
+        await page.locator(".forecast").screenshot({path:"test-results/"+(mobile?"mobile":"desktop")+"-curve.png"});
         await snap("full");
         await click(/重新测评/);
         await page.getByText("你最想先改变什么？").waitFor();

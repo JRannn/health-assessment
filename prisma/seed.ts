@@ -4,7 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import { resultRecord } from "../src/server/resultRecord.ts";
 import { evaluateHealth } from "../src/domain/algorithm/index.ts";
 
-const plan = {code:"demo_30d", name:"30 天体验会员", durationDays:30, priceCents:2499, currency:"SGD"};
+const plan = {code:"demo_30d", name:"30 天体验会员", durationDays:30, priceCents:2499, currency:"CNY"};
 const day = 86400000;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 

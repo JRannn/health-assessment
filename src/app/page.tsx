@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { patchSchema, stepsFor, type Step } from "../shared/questionnaire";
-import { Question, labels, type Answers } from "./questions";
+import { Question, labels, summary, type Answers } from "./questions";
 import { Results, type Report } from "./report";
 
 interface Draft {
@@ -33,6 +33,28 @@ const messages:Record<string,string> = {
   UNAUTHENTICATED:"当前会话无效，请重新开始。",
 };
 const reloadCodes=["VERSION_CONFLICT","ASSESSMENT_LOCKED","ASSESSMENT_IN_PROGRESS","SESSION_EXPIRED","UNAUTHENTICATED"];
+
+function priceOf(plan:Plan){
+  return new Intl.NumberFormat("zh-CN",{style:"currency",currency:plan.currency}).format(plan.priceCents/100);
+}
+
+function Membership({start,busy}:{start:()=>void;busy:boolean}){
+  const [price,setPrice]=useState("读取套餐中…");
+  useEffect(()=>{
+    request<{plans:Plan[]}>("plans").then(({plans:[p]})=>{
+      setPrice(p ? priceOf(p)+" / "+p.durationDays+" 天" : "暂无可用套餐");
+    }).catch(()=>setPrice("套餐价格暂不可用"));
+  },[]);
+  return <>
+    <section id="membership">
+      <div><small>会员订阅</small><h2>完整健康报告</h2>
+      <p>基础代谢与每日消耗估算<br/>每日摄入建议与估算依据<br/>增重或减重目标的体重预测曲线</p></div>
+      <div><strong>{price}</strong>
+      <button className="primary" disabled={busy} onClick={start}>订阅并解锁 <span>→</span></button>
+      <small>模拟支付，不会真实扣款</small></div>
+    </section>
+  </>;
+}
 
 export default function Home(){
   const [draft,update] = useState<Draft>();
@@ -78,7 +100,10 @@ export default function Home(){
     }).finally(()=>{if(live)wait("")});
     return ()=>{live=false};
   },[]);
-  useEffect(()=>{window.scrollTo(0,0)},[step,report]);
+  useEffect(()=>{
+    if(report)document.querySelector(".reportBody")?.scrollIntoView();
+    else window.scrollTo(0,0);
+  },[step,report]);
 
   function start(){
     run("正在读取进度",async()=>{
@@ -98,7 +123,7 @@ export default function Home(){
       update({...draft,...saved,answers});
       if(step!=="activity"||saved.nextStep){
         const next=stepsFor(answers.primaryGoal);
-        go(next[next.indexOf(step)+1]??saved.nextStep??"activity");
+        changeStep(next[next.indexOf(step)+1]??saved.nextStep??"activity");
         return;
       }
       wait("正在生成报告");
@@ -127,41 +152,134 @@ export default function Home(){
   const errorBox=error.text&&<div role="alert">{error.text}
     {(reloadCodes.includes(error.code)||error.code==="INIT")&&<button className="plain" onClick={()=>location.reload()}>重新加载</button>}
     {messages[error.code]&&step==="activity"&&!reloadCodes.includes(error.code)&&
-      <button className="plain" onClick={()=>{go("goal");warn({code:"",text:""})}}>核对答案</button>}
+      <button className="plain" onClick={()=>{changeStep("goal")}}>核对答案</button>}
   </div>;
+  const canAdvance=!!step;
+  const [leaving,setLeaving]=useState<Step>();
+  function changeStep(next:Step){
+    if(next===step)return;
+    setLeaving(step);
+    warn({code:"",text:""});
+    go(next);
+  }
+  useEffect(()=>{
+    if(!leaving)return;
+    const timer=setTimeout(()=>setLeaving(undefined),570);
+    return ()=>clearTimeout(timer);
+  },[leaving]);
+  useEffect(()=>{
+    if(!canAdvance)return;
+    let distance=0;
+    let lastWheel=-Infinity;
+    let advancing=false;
+    function onWheel(event:WheelEvent){
+      if(event.ctrlKey||event.metaKey||event.shiftKey||Math.abs(event.deltaX)>=Math.abs(event.deltaY))return;
+      const now=performance.now();
+      if(now-lastWheel>240){
+        distance=0;
+        advancing=false;
+      }
+      lastWheel=now;
+      if(event.deltaY<0){
+        const previous=document.querySelector<HTMLButtonElement>(".sheet:has(+ .quiz) .sheetTitle");
+        if(!previous||previous.disabled||window.scrollY>1){distance=0;return}
+        if(event.cancelable)event.preventDefault();
+        if(advancing)return;
+        distance=Math.min(0,distance)+event.deltaY*(event.deltaMode?16:1);
+        if(distance<=-36){advancing=true;previous.click()}
+        return;
+      }
+      // Let the user scroll past long questions before taking over the gesture.
+      const tab=document.querySelector(".advance");
+      const form=document.querySelector<HTMLFormElement>("form[data-ready=true]");
+      if(!tab||tab.getBoundingClientRect().top>=innerHeight||(!form&&!advancing))return;
+      if(event.cancelable)event.preventDefault();
+      if(advancing||!form)return;
+      distance=Math.max(0,distance)+event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?innerHeight:1);
+      if(distance>=36){
+        advancing=true;
+        form.requestSubmit();
+      }
+    }
+    window.addEventListener("wheel",onWheel,{passive:false});
+    return ()=>window.removeEventListener("wheel",onWheel);
+  },[canAdvance]);
+
+  const swipe=useRef<{x:number;y:number;forward:boolean;back:boolean} | null>(null);
   const welcome=!step&&!report;
-  return <main>
+
+  return <main className="landing">
     <header><div className="brand"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#104e43"/><circle cx="26" cy="12" r="4" fill="#ff935d"/><path d="M7 28L16 14l9 14m-6 0 6-9 7 9" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round"/></svg>睿迄科技</div>
-      <span className="privacy">匿名测评　·　无需注册</span></header>
-    <article className={welcome?"welcome":report?"results":"quiz"}>
-      <aside aria-hidden="true">{!welcome&&<div className="side">
-        <small>健康测评</small><h2>{report?"你的健康报告":labels[step!]}</h2>
-        {step&&<div className="track">{route.map((s,i)=><i key={s} className={i<=index?"lit":""}/>)}</div>}
-      </div>}</aside>
-      <div className="content" aria-busy={!!busy}>
-        {welcome?<><div className="eyebrow"><i/> 健康测评　/　约 60 秒</div>
-          <h1>先看见，<br/>再改变<span>。</span></h1>
+      {!welcome&&<span className="privacy">{report?"健康报告":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
+    {welcome?<article className="welcome">
+      <div className="content"><div className="eyebrow"><i/> 匿名健康测评　/　约 60 秒</div>
+          <svg className="pulse" aria-hidden="true" viewBox="0 0 180 48">
+            <path pathLength="1" d="M2 25H58L67 17L76 32L88 4L99 44L109 19L116 25H178"/>
+          </svg>
+          <h1>先看见，再改变<span>。</span></h1>
           <p>从身体数据到日常运动，回答几个简单的问题，了解你的健康基线和目标进度。</p>
-          <ol>{["目标","身体数据","运动","报告"].map(t=><li key={t}>{t}</li>)}</ol>
           <button className="primary" disabled={!!busy} onClick={start}>{busy|| (draft?.progress.completed?"继续测评 · 已完成 "+draft.progress.completed+" / "+draft.progress.total:"开始测评")} <span>→</span></button>
-          <small className="note">每步自动保存 · 可在此浏览器继续填写</small></>:
-          report?<Results report={report} open={open} busy={!!busy} restart={()=>run("正在创建测评",async()=>{
+          <small className="note">自动保存，可在此浏览器继续填写</small>{errorBox}</div>
+    </article>:draft&&<div className="stack"
+      onTouchStart={e=>{
+        const tab=e.currentTarget.querySelector(".advance");
+        swipe.current=null;
+        if(e.touches.length!==1||!step||(e.target as Element).closest(".ruler,input"))return;
+        const rect=tab?.getBoundingClientRect();
+        swipe.current={x:e.touches[0].clientX,y:e.touches[0].clientY,
+          forward:!!rect&&rect.top<innerHeight&&rect.bottom>0,back:window.scrollY<=1};
+      }}
+      onTouchCancel={()=>{swipe.current=null}}
+      onTouchEnd={e=>{
+        const start=swipe.current;
+        swipe.current=null;
+        if(!start||e.touches.length)return;
+        const end=e.changedTouches[0];
+        const threshold=Math.max(45,Math.abs(start.x-end.clientX)*1.5);
+        if(start.back&&end.clientY-start.y>threshold&&index>0&&!busy){
+          changeStep(route[index-1]);
+        }else if(start.forward&&start.y-end.clientY>threshold){
+          e.currentTarget.querySelector<HTMLFormElement>("form[data-ready=true]")?.requestSubmit();
+        }
+      }}>
+      {route.map((item,i)=>{
+        const answer=summary(item,draft.answers);
+        const current=item===step;
+        const advance=!!step&&i===index+1;
+        const editable=!!step&&i<index&&!!answer;
+        return <section key={item} className={"sheet"+(current?" quiz":"")}>
+          <button className={"sheetTitle"+(advance?" advance":"")} disabled={(!advance&&!editable)||!!busy}
+            form={advance?"question":undefined} type={advance?"submit":"button"}
+            onClick={editable?()=>changeStep(item):undefined}
+            aria-expanded={current}>
+            <span>STEP 0{i+1}　·　{labels[item]}</span>
+            <span>{advance?<><span className="pending">请先完成上题</span><span className="ready">下滚或上滑继续 ↑</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
+          </button>
+          <div className="sheetBody" inert={!current}><div>
+          {(current||leaving===item)&&<div className="panel">
+            <div aria-busy={!!busy}>
+              {busy==="正在生成报告"?<div role="status"><h1>正在生成报告…</h1><p>正在计算健康基线和目标进度。</p></div>:
+            <Question answers={draft.answers} step={item} send={save} busy={!!busy||!current} last={item==="activity"} active={current}/>}
+              {current&&errorBox}
+            </div>
+          </div>}
+          </div></div>
+        </section>;
+      })}
+      <section className="sheet results">
+        <div className="sheetTitle">健康报告</div>
+        {report&&<div className="reportBody"><Results report={report} busy={!!busy} restart={()=>run("正在创建测评",async()=>{
             const row=await request<Draft>("assessments","POST",{});
             await load(row.id,true);
-          })}/>:step&&draft&&<>
-            <div className="row"><button disabled={!!busy} className="plain" onClick={()=>{go(route[index-1]);warn({code:"",text:""})}}>← 返回</button>
-             <small>{index+1} / {route.length}　{busy||"自动保存"}</small></div>
-            <progress max={route.length} value={index+1}/>
-            {busy==="正在生成报告"?<div role="status"><h1>正在生成报告…</h1><p>正在计算健康基线和目标进度。</p></div>:
-            <Question key={step} answers={draft.answers} step={step} send={save} busy={!!busy} last={step==="activity"}/>}</>}
-        {!plan&&errorBox}
-      </div>
-    </article>
+          })}/>{!plan&&errorBox}</div>}
+      </section>
+    </div>}
+    {report&&!report.details&&<Membership start={open} busy={!!busy}/>}
     <footer>仅供 18 岁及以上用户参考，测评结果不构成医疗建议。</footer>
     <dialog ref={dialog} onCancel={e=>{if(busy)e.preventDefault()}} onClose={()=>{offer(undefined);warn({code:"",text:""})}}>
       {plan&&<><small className="eyebrow">模拟支付 · 不会真实扣款</small><h2>解锁完整健康报告</h2>
         {report?.lockedFeatures?.map(f=><p key={f.key}>✓　{f.title}</p>)}
-        <div className="row"><b>{plan.durationDays} 天会员</b><strong>{plan.currency} {(plan.priceCents/100).toFixed(2)}</strong></div>
+        <div className="row"><b>{plan.durationDays} 天会员</b><strong>{priceOf(plan)}</strong></div>
         <button className="primary" disabled={!!busy} onClick={purchase}>{busy||"确认模拟支付"}</button>
         <button className="plain" disabled={!!busy} onClick={()=>dialog.current?.close()}>暂不解锁</button>{errorBox}</>}
     </dialog>
