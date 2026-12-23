@@ -81,39 +81,42 @@ export default function Home(){
     } finally {lock.current=false;wait("")}
   }
 
-  async function load(id:string,resume=false){
+  async function load(id:string){
     const row=await request<Draft>("assessments/"+id);
     if(row.status==="completed") {
       const result=await request<Report>("assessments/"+id+"/result");
       show(result);go(undefined);
     } else {
       show(undefined);
-      go(resume?row.nextStep??"activity":undefined);
+      go(row.nextStep??"activity");
     }
     update(row);
   }
   useEffect(()=>{
     let live=true;
-    request<{currentAssessment:Draft}>("sessions/current").then(async s=>{
-      if(live) await load(s.currentAssessment.id);
-    }).catch(e=>{
-      if(live && !["UNAUTHENTICATED","SESSION_EXPIRED"].includes(e.code))
-        warn({code:"INIT",text:"暂时无法读取进度，请重新加载。"});
+    const initialize=async()=>{
+      if(!live)return;
+      const session=await request<{currentAssessment:Draft}>("sessions","POST",{});
+      if(live)await load(session.currentAssessment.id);
+    };
+    void Promise.resolve().then(initialize).catch(()=>{
+      if(live)warn({code:"INIT",text:"暂时无法读取进度，请重新加载。"});
     }).finally(()=>{if(live)wait("")});
     return ()=>{live=false};
   },[]);
   useEffect(()=>{
     if(report)document.querySelector(".reportBody")?.scrollIntoView();
-    else if(!scrollChange.current)window.scrollTo(0,0);
+    else if(!scrollChange.current){
+      if(!step||step==="goal")window.scrollTo(0,0);
+      else {
+        document.querySelector(".stack")?.scrollIntoView();
+        const quiz=document.querySelector(".quiz");
+        if(quiz&&quiz.getBoundingClientRect().top>innerHeight*.45)quiz.scrollIntoView();
+      }
+    }
     scrollChange.current=false;
   },[step,report]);
 
-  function start(){
-    run("正在读取进度",async()=>{
-      const s=await request<{currentAssessment:Draft}>("sessions","POST",{});
-      await load(s.currentAssessment.id,true);
-    });
-  }
   // Only the server knows whether a no-op edit increments the version.
   const pending = useRef<Promise<Draft | undefined> | null>(null);
   const [saving,setSaving] = useState(false);
@@ -209,7 +212,9 @@ export default function Home(){
   useEffect(()=>{
     if(!step||busy)return;
     const stack=document.querySelector<HTMLElement>(".stack");
-    if(!stack)return;
+    const header=document.querySelector("header");
+    if(!stack||!header)return;
+    const intro=()=>stack.getBoundingClientRect().top-header.getBoundingClientRect().bottom;
     let distance=0, length=0;
     function move(event:WheelEvent|TouchEvent,delta:number){
       if(!delta||!event.cancelable)return;
@@ -219,12 +224,37 @@ export default function Home(){
       const prev=stack?.querySelector<HTMLButtonElement>(".sheet:has(+ .quiz) .sheetTitle:enabled");
       if(!body)return;
       if(!distance){
+        // Consume the introduction before moving the question panels.
+        const remaining=intro();
+        if(delta>0&&remaining>1){
+          if(delta<=remaining)return;
+          event.preventDefault();
+          window.scrollBy(0,remaining);
+          delta-=remaining;
+          if(!form||!next||next.getBoundingClientRect().top>=innerHeight){
+            window.scrollBy(0,delta);
+            return;
+          }
+        }
         if(delta>0&&(!form||!next||next.getBoundingClientRect().top>=innerHeight))return;
-        if(delta<0&&(!prev||window.scrollY>1))return;
+        if(delta<0){
+          if(!prev)return;
+          // Keep the introduction hidden until every previous panel is restored.
+          // Only the distance below the sticky header belongs to normal scrolling.
+          if(remaining< -1){
+            if(delta>=remaining)return;
+            event.preventDefault();
+            window.scrollBy(0,remaining);
+            delta-=remaining;
+          }
+        }
         length=Math.max(1,body.firstElementChild!.scrollHeight);
       }
       event.preventDefault();
       // Reverse the same movement before starting a different transition.
+      if(distance>0&&distance+delta<0&&!prev){
+        window.scrollBy(0,distance+delta);
+      }
       distance=distance*(distance+delta)<0?0:distance+delta;
       if(distance>0&&!form)distance=0;
       if(Math.abs(distance)<length){
@@ -239,7 +269,14 @@ export default function Home(){
     }
     function wheel(e:WheelEvent){
       if(e.ctrlKey||e.metaKey||e.shiftKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
-      move(e,e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1));
+      if(!e.cancelable||e.defaultPrevented)return;
+      const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1);
+      move(e,delta);
+      // Route ordinary scrolling to the viewport regardless of the hovered control.
+      if(!e.defaultPrevented){
+        e.preventDefault();
+        window.scrollBy({top:delta,behavior:"instant"});
+      }
     }
     let touch:Touch|undefined;
     function startTouch(e:TouchEvent){
@@ -252,30 +289,30 @@ export default function Home(){
         move(e,touch.clientY-point.clientY);
       touch=point;
     }
-    window.addEventListener("wheel",wheel,{passive:false});
+    window.addEventListener("wheel",wheel,{capture:true,passive:false});
     stack.addEventListener("touchstart",startTouch,{passive:true});
     stack.addEventListener("touchmove",drag,{passive:false});
     return ()=>{
-      window.removeEventListener("wheel",wheel);
+      window.removeEventListener("wheel",wheel,true);
       stack.removeEventListener("touchstart",startTouch);
       stack.removeEventListener("touchmove",drag);
     };
   },[step,busy]);
-  const welcome=!step&&!report;
+
 
   return <main className="landing">
     <header><div className="brand"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#104e43"/><circle cx="26" cy="12" r="4" fill="#ff935d"/><path d="M7 28L16 14l9 14m-6 0 6-9 7 9" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round"/></svg>睿迄科技</div>
-      {!welcome&&<span className="privacy">{report?"健康报告":saving?"正在保存…":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
-    {welcome?<article className="welcome">
+      {(step||report)&&<span className={report?"privacy reportLabel":"privacy"}>{report?"健康报告":saving?"正在保存…":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
+    {!report&&<article className="welcome">
       <div className="content"><div className="eyebrow"><i/> 匿名健康测评　/　约 60 秒</div>
           <svg className="pulse" aria-hidden="true" viewBox="0 0 180 48">
             <path pathLength="1" d="M2 25H58L67 17L76 32L88 4L99 44L109 19L116 25H178"/>
           </svg>
           <h1>先看见，再改变<span>。</span></h1>
           <p>从身体数据到日常运动，回答几个简单的问题，了解你的健康基线和目标进度。</p>
-          <button className="primary" disabled={!!busy} onClick={start}>{busy|| (draft?.progress.completed?"继续测评 · 已完成 "+draft.progress.completed+" / "+draft.progress.total:"开始测评")} <span>→</span></button>
-          <small className="note">自动保存，可在此浏览器继续填写</small>{errorBox}</div>
-    </article>:draft&&<div className="stack">
+          <small className="note">{busy&&!draft?busy:"自动保存，可在此浏览器继续填写"}</small>{!draft&&errorBox}</div>
+    </article>}
+    {draft&&<div className="stack">
       {route.map((item,i)=>{
         const answer=summary(item,draft.answers);
         const current=item===step;
@@ -306,7 +343,7 @@ export default function Home(){
         <div className="sheetTitle">健康报告</div>
         {report&&<div className="reportBody"><Results report={report} busy={!!busy} restart={()=>run("正在创建测评",async()=>{
             const row=await request<Draft>("assessments","POST",{});
-            await load(row.id,true);
+            await load(row.id);
           })}/>{!plan&&errorBox}</div>}
       </section>
     </div>}

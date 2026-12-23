@@ -35,10 +35,17 @@ export async function browserTest() {
       page.on("pageerror",err=>errors.push(err.message));
       try {
         await page.goto(base);
-        await page.getByRole("button",{name:/开始测评/}).waitFor();
+        await page.getByText("你最想先改变什么？").waitFor();
         assert.equal(await page.locator("#membership").count(),0);
+        await page.waitForTimeout(650);
         await snap("home");
-        await click(/开始测评/);
+        const gap=()=>page.evaluate(()=>document.querySelector(".stack").getBoundingClientRect().top-document.querySelector("header").getBoundingClientRect().bottom);
+        const exposed=await page.locator(".quiz .sheetTitle").evaluate(el=>innerHeight-el.getBoundingClientRect().bottom);
+        assert.ok(exposed>=0&&exposed<page.viewportSize().height*.021);
+        assert.equal(await page.locator(".results>.sheetTitle").evaluate(el=>getComputedStyle(el).color),await page.locator(".quiz .sheetTitle span").first().evaluate(el=>getComputedStyle(el).color));
+        await page.mouse.wheel(0,Math.round(await gap()));
+        await page.waitForFunction(()=>Math.abs(document.querySelector(".stack").getBoundingClientRect().top-document.querySelector("header").getBoundingClientRect().bottom)<2);
+        assert.equal(await page.getByRole("button",{name:/开始测评|继续测评/}).count(),0);
         await click(mobile?/维持体重/:/减重/);
         await click(/改善体态/);
         await snap("goal");
@@ -58,10 +65,11 @@ export async function browserTest() {
           });
         }else {
           await page.locator(".advance").scrollIntoViewIfNeeded();
-          await page.mouse.move(720,400);
+
           const body=page.locator(".quiz .sheetBody");
           const height=await body.evaluate(el=>el.offsetHeight);
-          for(const [delta,offset] of [[60,60],[60,120],[-40,80]]){
+          for(const [x,y,delta,offset] of [[720,32,40,40],[8,400,40,80],[720,325,40,120],[720,100,-40,80]]){
+            await page.mouse.move(x,y);
             await page.mouse.wheel(0,delta);
             await page.waitForFunction(([h,d])=>Math.abs(document.querySelector(".quiz .sheetBody").offsetHeight-h+d)<=2,[height,offset]);
           }
@@ -86,15 +94,41 @@ export async function browserTest() {
         await page.mouse.up();
         assert.equal(await page.getByLabel("年龄").inputValue(),"35");
         await page.getByLabel("年龄").fill("32");
+        if(!mobile){
+          const initial=await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight);
+          for(const [target,offset] of [[ruler,30],[page.getByLabel("年龄"),60]]){
+            await target.hover();
+            await page.mouse.wheel(0,30);
+            await page.waitForFunction(([h,d])=>Math.abs(document.querySelector(".quiz .sheetBody").offsetHeight-h+d)<=2,[initial,offset]);
+          }
+          assert.equal(await page.getByLabel("年龄").inputValue(),"32");
+          await page.mouse.wheel(0,-60);
+          await page.waitForFunction(h=>document.querySelector(".quiz .sheetBody").offsetHeight===h,initial);
+        }
         await click(/点击继续/);
         await page.getByLabel("身高").waitFor();
         if(mobile)await click(/年龄.*32.*编辑/);
         else {
           await page.waitForTimeout(620);
+          await page.locator(".stack").evaluate(el=>el.scrollIntoView());
+          await page.evaluate(()=>window.scrollBy(0,35));
           await page.mouse.wheel(0,-120);
           await page.waitForTimeout(300);
           assert.ok(await page.getByLabel("身高").isVisible());
+          assert.ok(Math.abs(await gap())<2);
+          assert.ok(await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight<el.firstElementChild.scrollHeight-50));
           await page.mouse.wheel(0,-600);
+          await page.getByLabel("年龄").waitFor();
+          for(const title of ["性别","目标"]){
+            await page.mouse.wheel(0,-700);
+            await page.locator(".quiz .sheetTitle").filter({hasText:title}).waitFor();
+            assert.ok(Math.abs(await gap())<2);
+          }
+          await page.mouse.wheel(0,-100);
+          await page.waitForFunction(()=>document.querySelector(".stack").getBoundingClientRect().top-document.querySelector("header").getBoundingClientRect().bottom>90);
+          await click(/点击继续/);
+          await page.getByRole("button",{name:/女性/}).first().waitFor();
+          await click(/点击继续/);
           await page.getByLabel("年龄").waitFor();
         }
         assert.equal(await page.getByLabel("年龄").inputValue(),"32");
@@ -103,7 +137,7 @@ export async function browserTest() {
         await page.getByRole("button",{name:/年龄.*33.*编辑/}).waitFor();
         await page.getByText("正在保存…",{exact:true}).first().waitFor({state:"hidden"});
         await page.reload();
-        await click(/继续测评/);
+        await page.getByLabel("身高").waitFor();
         await page.getByLabel("身高").fill("170");
         await click(/^in$/);
         await click(/^cm$/);
