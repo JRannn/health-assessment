@@ -283,14 +283,22 @@ export default function Home(){
     }
     let touch:Touch|undefined;
     function startTouch(e:TouchEvent){
-      touch=e.touches.length===1&&!(e.target as Element).closest(".ruler,input")?e.touches[0]:undefined;
+      touch=e.touches.length===1?e.touches[0]:undefined;
     }
     function drag(e:TouchEvent){
-      if(!touch||e.touches.length!==1)return;
+      if(!touch||e.touches.length!==1||!e.cancelable)return;
       const point=e.touches[0];
-      if(Math.abs(point.clientY-touch.clientY)>Math.abs(point.clientX-touch.clientX))
-        move(e,touch.clientY-point.clientY);
+      let delta=touch.clientY-point.clientY;
+      const horizontal=Math.abs(point.clientX-touch.clientX);
       touch=point;
+      if(Math.abs(delta)<=horizontal)return;
+      // Keep an unanswered question in view, including after a long flick.
+      if(delta>0&&!distance&&!stack?.querySelector(".quiz form[data-ready=true]")){
+        const bottom=stack?.querySelector(".quiz")?.getBoundingClientRect().bottom??0;
+        delta=Math.min(delta,Math.max(0,intro(),bottom+64-innerHeight));
+      }
+      if(delta)routeScroll(e,delta);
+      else e.preventDefault();
     }
     const rail=document.querySelector<HTMLElement>(".scrollRail");
     const thumb=rail?.firstElementChild as HTMLElement|undefined;
@@ -337,8 +345,8 @@ export default function Home(){
     window.addEventListener("resize",paint);
     paint();
     window.addEventListener("wheel",wheel,{capture:true,passive:false});
-    stack.addEventListener("touchstart",startTouch,{passive:true});
-    stack.addEventListener("touchmove",drag,{passive:false});
+    window.addEventListener("touchstart",startTouch,{passive:true});
+    window.addEventListener("touchmove",drag,{passive:false});
     return ()=>{
       observer.disconnect();
       rail.removeEventListener("pointerdown",grab);
@@ -347,8 +355,8 @@ export default function Home(){
       window.removeEventListener("scroll",paint);
       window.removeEventListener("resize",paint);
       window.removeEventListener("wheel",wheel,true);
-      stack.removeEventListener("touchstart",startTouch);
-      stack.removeEventListener("touchmove",drag);
+      window.removeEventListener("touchstart",startTouch);
+      window.removeEventListener("touchmove",drag);
     };
   },[step,busy,index,route.length]);
 

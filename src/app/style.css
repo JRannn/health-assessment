@@ -255,3 +255,7 @@ article{border-radius:22px;box-shadow:none}
   .scrollRail>div{margin:0 3px;border-radius:10px;background:#54726888}
   .scrollRail:hover>div,.scrollRail:active>div{background:#547268}
 }
+
+/* Keep vertical touch movement under panel control, including the intro. */
+html:has(.scrollRail){touch-action:pan-x pinch-zoom;overscroll-behavior-y:none}
+.landing:has(.scrollRail) .ruler,.landing:has(.scrollRail) .advance{touch-action:pinch-zoom}

@@ -24,7 +24,7 @@ export async function browserTest() {
       await pause(200);
     }
     for(const mobile of [false,true]){
-      const page=await browser.newPage({viewport:mobile?{width:390,height:844}:{width:1440,height:900}});
+      const page=await browser.newPage({hasTouch:mobile,viewport:mobile?{width:390,height:844}:{width:1440,height:900}});
       page.setDefaultTimeout(9000);
       const click = async text=>page.getByRole("button",{name:text}).first().click();
       const snap = async name=>{
@@ -43,7 +43,20 @@ export async function browserTest() {
         const exposed=await page.locator(".quiz .sheetTitle").evaluate(el=>innerHeight-el.getBoundingClientRect().bottom);
         assert.ok(exposed>=0&&exposed<page.viewportSize().height*.021);
         assert.equal(await page.locator(".results>.sheetTitle").evaluate(el=>getComputedStyle(el).color),await page.locator(".quiz .sheetTitle span").first().evaluate(el=>getComputedStyle(el).color));
-        await page.mouse.wheel(0,Math.round(await gap()));
+        const cdp=mobile?await page.context().newCDPSession(page):null;
+        async function flick(from,to){
+          const send=(type,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:y==null?[]:[{x:174,y}]});
+          await send("touchStart",from);
+          for(let i=1;i<=4;i++)await send("touchMove",from+(to-from)*i/4);
+          await send("touchEnd");
+          await page.waitForTimeout(450);
+        }
+        if(mobile){
+          const before=await gap();
+          await flick(710,310);
+          assert.ok(Math.abs(before-await gap()-400)<4);
+          await flick(730,70);
+        }else await page.mouse.wheel(0,Math.round(await gap()));
         await page.waitForFunction(()=>Math.abs(document.querySelector(".stack").getBoundingClientRect().top-document.querySelector("header").getBoundingClientRect().bottom)<2);
         assert.equal(await page.getByRole("button",{name:/开始测评|继续测评/}).count(),0);
         await click(mobile?/维持体重/:/减重/);
@@ -56,13 +69,10 @@ export async function browserTest() {
           await route.continue();
         },{times:1});
         if(mobile){
-          const tab=page.locator(".advance");
-          await tab.scrollIntoViewIfNeeded();
-          await tab.evaluate(target=>{
-            const touch=y=>new Touch({identifier:1,target,clientX:160,clientY:y});
-            target.dispatchEvent(new TouchEvent("touchstart",{bubbles:true,touches:[touch(500)]}));
-            target.dispatchEvent(new TouchEvent("touchend",{bubbles:true,changedTouches:[touch(395)]}));
-          });
+          const height=await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight);
+          await flick(500,350);
+          assert.ok(Math.abs(await gap())<2);
+          assert.ok(Math.abs(await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight)-height+150)<4);
         }else {
           await page.locator(".advance").scrollIntoViewIfNeeded();
 
