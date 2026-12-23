@@ -1,6 +1,6 @@
 # 睿迄科技 · 健康测评
 
-[在线测评](https://health-assessment-oxjb.onrender.com/) · [数据库关系图](#数据库与演示数据) · [支付重放](#支付重放) · [AI 协作复盘](docs/AI协作复盘.md) · [项目流程记录](docs/项目流程记录.md)
+[在线测评](https://health-assessment-oxjb.onrender.com/) · [数据库关系图](#数据库与演示数据) · [支付重放](#支付重放) · [AI 协作复盘](docs/AI协作复盘.md)
 
 [![主分支检查](https://github.com/JRannn/health-assessment/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/JRannn/health-assessment/actions/workflows/check.yml)
 
@@ -32,7 +32,7 @@ Node.js 24.15、本地 PostgreSQL 16 或兼容托管库。npm ci 后可用 npm r
 2. 仅在独立演示库设置 ALLOW_MOCK_PAY=true，运行 npm run db:seed。种子写入 30 天套餐、免费和付费样例，输出两组会话凭证与测评 ID。凭证不可提交或写进日志。
 3. 重跑会轮换演示凭证、更新演示套餐及付费样例期限，保留已有答卷。若免费样例已购买，则事务回滚，避免覆盖历史。种子使用算例 A 的答案，调用与提交接口相同的 evaluateHealth 生成结果。
 
-[算法契约](docs/算法契约.md) · [数据库模型](prisma/schema.prisma)
+[数据库模型](prisma/schema.prisma)
 
 ```mermaid
 erDiagram
@@ -68,8 +68,6 @@ npm run check 通过真实 PostgreSQL 调用 Route Handler。先运行 npm run b
 POST /api/assessments/:id/submit 接收 {"version":8}，版本取最后一次保存的返回值。成功返回 200 和 resultUrl，重复提交返回同一 resultId 与 alreadySubmitted=true。响应只含提交凭据，请单独请求 resultUrl 获取当前权限对应的报告。
 
 版本过期返回 409 VERSION_CONFLICT。缺题返回 422 SUBMISSION_INCOMPLETE 及有序的 error.details.missingSteps。组合规则失败返回 422，按 R1–R3 顺序取第一个错误码并保留 error.details.issues。可修正后重新提交。结果和曲线与答卷状态在一个事务中写入。
-
-[算法验收与边界说明](docs/算法开发记录.md) · [公共契约](docs/算法契约.md)
 
 ## 模拟支付与报告权限
 

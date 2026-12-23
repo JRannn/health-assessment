@@ -124,7 +124,7 @@ describe("R1 方向/幅度边界", () => {
     expect(result.dailyAdjustmentKcal).toBe(205);
   });
 
-  it("maintain 目标=当前通过；目标偏差 1.0/1.1 均拒绝（与 §9.2 该行文案冲突，见算法开发记录）", () => {
+  it("maintain 目标=当前通过；目标偏差 1.0/1.1 均拒绝（与 §9.2 该行文案冲突）", () => {
     const pass = evaluateHealth(
       withInput({ primaryGoal: "maintain_weight", targetWeightKg: 65 }),
       EXAMPLE_A_SUBMITTED_AT,
