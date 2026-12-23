@@ -61,10 +61,13 @@ export async function browserTest() {
           await page.mouse.move(720,400);
           await page.mouse.wheel(0,120);
         }
+        await page.waitForTimeout(300);
+        assert.ok(await page.locator(".advance").getByText("点击继续",{exact:false}).isVisible());
         try {
+          await click(/点击继续/);
           await page.getByRole("button",{name:/女性/}).first().waitFor({timeout:3000});
           await click(/女性/);
-          await click(/下滚或上滑继续/);
+          await click(/点击继续/);
           await page.getByLabel("年龄").waitFor({timeout:3000});
         } finally {release()}
         const ruler=page.getByRole("slider");
@@ -77,25 +80,19 @@ export async function browserTest() {
         await page.mouse.up();
         assert.equal(await page.getByLabel("年龄").inputValue(),"35");
         await page.getByLabel("年龄").fill("32");
-        await click(/下滚或上滑继续/);
+        await click(/点击继续/);
         await page.getByLabel("身高").waitFor();
         if(mobile)await click(/年龄.*32.*编辑/);
         else {
           await page.waitForTimeout(620);
           await page.mouse.wheel(0,-120);
-          await page.getByLabel("年龄").waitFor();
+          await page.waitForTimeout(300);
+          assert.ok(await page.getByLabel("身高").isVisible());
+          await click(/年龄.*32.*编辑/);
         }
         assert.equal(await page.getByLabel("年龄").inputValue(),"32");
         await page.getByLabel("年龄").fill("33");
-        if(mobile)await click(/下滚或上滑继续/);
-        else {
-          await page.locator(".advance").scrollIntoViewIfNeeded();
-          await page.mouse.wheel(0,120);
-          await page.getByLabel("身高").waitFor();
-          await page.mouse.wheel(0,80);
-          await page.waitForTimeout(300);
-          assert.ok(await page.getByLabel("身高").isVisible());
-        }
+        await click(/点击继续/);
         await page.getByRole("button",{name:/年龄.*33.*编辑/}).waitFor();
         await page.getByText("正在保存…",{exact:true}).first().waitFor({state:"hidden"});
         await page.reload();
@@ -104,18 +101,18 @@ export async function browserTest() {
         await click(/^in$/);
         await click(/^cm$/);
         assert.equal(await page.getByLabel("身高").inputValue(),"170");
-        await click(/下滚或上滑继续/);
+        await click(/点击继续/);
         await page.getByLabel("当前体重").fill("65");
-        await click(/下滚或上滑继续/);
+        await click(/点击继续/);
         if(!mobile){
           await page.getByLabel("目标体重").fill("70");
           await page.getByText(/目标需要比当前体重/).waitFor();
           await page.getByLabel("目标体重").fill("60");
-          await click(/下滚或上滑继续/);
+          await click(/点击继续/);
         }
         await click(mobile?/当前体重.*编辑/:/目标体重.*编辑/);
         assert.equal(await page.getByLabel(mobile?"当前体重":"目标体重").inputValue(),mobile?"65":"60");
-        await click(/下滚或上滑继续/);
+        await click(/点击继续/);
         await click(/每周 3/);
         await click(/提交并生成/);
         await page.getByText("免费报告").waitFor();
@@ -158,10 +155,10 @@ export async function browserTest() {
         await page.getByText("你最想先改变什么？").waitFor();
         await click(/减重/);
         await page.route("**/api/assessments/*",route=>route.abort(),{times:1});
-        await click(/下滚或上滑继续/);
+        await click(/点击继续/);
         await page.getByText(/此题未能保存/).waitFor();
         assert.equal(await page.getByRole("button",{name:/减重/}).first().getAttribute("aria-pressed"),"true");
-        await click(/下滚或上滑继续/);
+        await click(/点击继续/);
         await page.getByRole("button",{name:/女性/}).first().waitFor();
         await page.locator("header").getByText("正在保存…").waitFor({state:"hidden"});
         assert.deepEqual(errors,[]);

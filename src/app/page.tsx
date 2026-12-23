@@ -189,7 +189,6 @@ export default function Home(){
     {messages[error.code]&&step==="activity"&&!reloadCodes.includes(error.code)&&
       <button className="plain" onClick={()=>{changeStep("goal")}}>核对答案</button>}
   </div>;
-  const canAdvance=!!step;
   const [leaving,setLeaving]=useState<Step>();
   function changeStep(next:Step){
     if(next===step)return;
@@ -202,45 +201,6 @@ export default function Home(){
     const timer=setTimeout(()=>setLeaving(undefined),570);
     return ()=>clearTimeout(timer);
   },[leaving]);
-  useEffect(()=>{
-    if(!canAdvance)return;
-    let distance=0;
-    let lastWheel=-Infinity;
-    let advancing=false;
-    function onWheel(event:WheelEvent){
-      if(event.ctrlKey||event.metaKey||event.shiftKey||Math.abs(event.deltaX)>=Math.abs(event.deltaY))return;
-      const now=performance.now();
-      if(now-lastWheel>240){
-        distance=0;
-        advancing=false;
-      }
-      lastWheel=now;
-      if(event.deltaY<0){
-        const previous=document.querySelector<HTMLButtonElement>(".sheet:has(+ .quiz) .sheetTitle");
-        if(!previous||previous.disabled||window.scrollY>1){distance=0;return}
-        if(event.cancelable)event.preventDefault();
-        if(advancing)return;
-        distance=Math.min(0,distance)+event.deltaY*(event.deltaMode?16:1);
-        if(distance<=-36){advancing=true;previous.click()}
-        return;
-      }
-      // Let the user scroll past long questions before taking over the gesture.
-      const tab=document.querySelector(".advance");
-      const form=document.querySelector<HTMLFormElement>("form[data-ready=true]");
-      if(!tab||tab.getBoundingClientRect().top>=innerHeight||(!form&&!advancing))return;
-      if(event.cancelable)event.preventDefault();
-      if(advancing||!form)return;
-      distance=Math.max(0,distance)+event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?innerHeight:1);
-      if(distance>=36){
-        advancing=true;
-        form.requestSubmit();
-      }
-    }
-    window.addEventListener("wheel",onWheel,{passive:false});
-    return ()=>window.removeEventListener("wheel",onWheel);
-  },[canAdvance]);
-
-  const swipe=useRef<{x:number;y:number;forward:boolean;back:boolean} | null>(null);
   const welcome=!step&&!report;
 
   return <main className="landing">
@@ -255,28 +215,7 @@ export default function Home(){
           <p>从身体数据到日常运动，回答几个简单的问题，了解你的健康基线和目标进度。</p>
           <button className="primary" disabled={!!busy} onClick={start}>{busy|| (draft?.progress.completed?"继续测评 · 已完成 "+draft.progress.completed+" / "+draft.progress.total:"开始测评")} <span>→</span></button>
           <small className="note">自动保存，可在此浏览器继续填写</small>{errorBox}</div>
-    </article>:draft&&<div className="stack"
-      onTouchStart={e=>{
-        const tab=e.currentTarget.querySelector(".advance");
-        swipe.current=null;
-        if(e.touches.length!==1||!step||(e.target as Element).closest(".ruler,input"))return;
-        const rect=tab?.getBoundingClientRect();
-        swipe.current={x:e.touches[0].clientX,y:e.touches[0].clientY,
-          forward:!!rect&&rect.top<innerHeight&&rect.bottom>0,back:window.scrollY<=1};
-      }}
-      onTouchCancel={()=>{swipe.current=null}}
-      onTouchEnd={e=>{
-        const start=swipe.current;
-        swipe.current=null;
-        if(!start||e.touches.length)return;
-        const end=e.changedTouches[0];
-        const threshold=Math.max(45,Math.abs(start.x-end.clientX)*1.5);
-        if(start.back&&end.clientY-start.y>threshold&&index>0&&!busy){
-          changeStep(route[index-1]);
-        }else if(start.forward&&start.y-end.clientY>threshold){
-          e.currentTarget.querySelector<HTMLFormElement>("form[data-ready=true]")?.requestSubmit();
-        }
-      }}>
+    </article>:draft&&<div className="stack">
       {route.map((item,i)=>{
         const answer=summary(item,draft.answers);
         const current=item===step;
@@ -288,7 +227,7 @@ export default function Home(){
             onClick={editable?()=>changeStep(item):undefined}
             aria-expanded={current}>
             <span>STEP 0{i+1}　·　{labels[item]}</span>
-            <span>{advance?<><span className="pending">请先完成上题</span><span className="ready">下滚或上滑继续 ↑</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
+            <span>{advance?<><span className="pending">请先完成上题</span><span className="ready">点击继续 →</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
           </button>
           <div className="sheetBody" inert={!current}><div>
           {(current||leaving===item)&&<div className="panel">
