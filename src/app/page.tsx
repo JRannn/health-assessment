@@ -111,21 +111,56 @@ export default function Home(){
       await load(s.currentAssessment.id,true);
     });
   }
+  // Only the server knows whether a no-op edit increments the version.
+  const pending = useRef<Promise<Draft | undefined> | null>(null);
+  const [saving,setSaving] = useState(false);
+  useEffect(()=>{
+    if(!saving)return;
+    const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=true};
+    window.addEventListener("beforeunload",protect);
+    return ()=>window.removeEventListener("beforeunload",protect);
+  },[saving]);
+
   function save(data:Answers){
-    if(!step||!draft)return;
+    if(!step||!draft||lock.current)return;
     const patch=patchSchema.safeParse({step,data,version:draft.version});
     if(!patch.success){warn({code:"INPUT",text:"请检查输入的数值和范围。"});return}
-    run("正在保存",async()=>{
-      const saved=await request<Draft>(path,"PATCH",patch.data);
-      const answers={...draft.answers,...data};
-      if(answers.primaryGoal==="maintain_weight")answers.targetWeightKg=answers.currentWeightKg;
-      else if(draft.answers.primaryGoal==="maintain_weight")delete answers.targetWeightKg;
-      update({...draft,...saved,answers});
-      if(step!=="activity"||saved.nextStep){
-        const next=stepsFor(answers.primaryGoal);
-        changeStep(next[next.indexOf(step)+1]??saved.nextStep??"activity");
-        return;
+    const answers={...draft.answers,...data};
+    if(answers.primaryGoal==="maintain_weight")answers.targetWeightKg=answers.currentWeightKg;
+    else if(draft.answers.primaryGoal==="maintain_weight")delete answers.targetWeightKg;
+    const previous=pending.current??Promise.resolve(draft);
+    const job=previous.then(async base=>{
+      if(!base)return;
+      try {
+        const saved=await request<Draft>(path,"PATCH",{...patch.data,version:base.version});
+        return {...base,...saved,answers};
+      } catch(e) {
+        // Cancel dependent edits and restore the failed input for retry.
+        update({...base,answers});
+        setLeaving(undefined);
+        go(step);
+        const code=e instanceof Failure?e.code:"NETWORK";
+        warn({code,text:messages[code]??"此题未能保存，请重试。后续填写的内容需要重新确认。"});
       }
+    });
+    pending.current=job;
+    setSaving(true);
+    void job.then(saved=>{
+      if(pending.current!==job)return;
+      pending.current=null;
+      setSaving(false);
+      if(saved)update(saved);
+    });
+    if(step!=="activity"){
+      update({...draft,answers});
+      const next=stepsFor(answers.primaryGoal);
+      changeStep(next[next.indexOf(step)+1]??"activity");
+      return;
+    }
+    run("正在保存",async()=>{
+      const saved=await job;
+      if(!saved)return;
+      if(saved.nextStep){changeStep(saved.nextStep);return}
       wait("正在生成报告");
       await request(path+"/submit","POST",{version:saved.version});
       await load(draft.id);
@@ -210,7 +245,7 @@ export default function Home(){
 
   return <main className="landing">
     <header><div className="brand"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#104e43"/><circle cx="26" cy="12" r="4" fill="#ff935d"/><path d="M7 28L16 14l9 14m-6 0 6-9 7 9" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round"/></svg>睿迄科技</div>
-      {!welcome&&<span className="privacy">{report?"健康报告":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
+      {!welcome&&<span className="privacy">{report?"健康报告":saving?"正在保存…":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
     {welcome?<article className="welcome">
       <div className="content"><div className="eyebrow"><i/> 匿名健康测评　/　约 60 秒</div>
           <svg className="pulse" aria-hidden="true" viewBox="0 0 180 48">

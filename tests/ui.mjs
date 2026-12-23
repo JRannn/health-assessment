@@ -42,6 +42,12 @@ export async function browserTest() {
         await click(mobile?/维持体重/:/减重/);
         await click(/改善体态/);
         await snap("goal");
+        let release;
+        const gate=new Promise(resolve=>{release=resolve});
+        await page.route("**/api/assessments/*",async route=>{
+          if(route.request().method()==="PATCH")await gate;
+          await route.continue();
+        },{times:1});
         if(mobile){
           const tab=page.locator(".advance");
           await tab.scrollIntoViewIfNeeded();
@@ -55,8 +61,12 @@ export async function browserTest() {
           await page.mouse.move(720,400);
           await page.mouse.wheel(0,120);
         }
-        await click(/女性/);
-        await click(/下滚或上滑继续/);
+        try {
+          await page.getByRole("button",{name:/女性/}).first().waitFor({timeout:3000});
+          await click(/女性/);
+          await click(/下滚或上滑继续/);
+          await page.getByLabel("年龄").waitFor({timeout:3000});
+        } finally {release()}
         const ruler=page.getByRole("slider");
         await ruler.waitFor();
         await page.waitForTimeout(600);
@@ -87,6 +97,7 @@ export async function browserTest() {
           assert.ok(await page.getByLabel("身高").isVisible());
         }
         await page.getByRole("button",{name:/年龄.*33.*编辑/}).waitFor();
+        await page.getByText("正在保存…",{exact:true}).first().waitFor({state:"hidden"});
         await page.reload();
         await click(/继续测评/);
         await page.getByLabel("身高").fill("170");
@@ -145,6 +156,14 @@ export async function browserTest() {
         await snap("full");
         await click(/重新测评/);
         await page.getByText("你最想先改变什么？").waitFor();
+        await click(/减重/);
+        await page.route("**/api/assessments/*",route=>route.abort(),{times:1});
+        await click(/下滚或上滑继续/);
+        await page.getByText(/此题未能保存/).waitFor();
+        assert.equal(await page.getByRole("button",{name:/减重/}).first().getAttribute("aria-pressed"),"true");
+        await click(/下滚或上滑继续/);
+        await page.getByRole("button",{name:/女性/}).first().waitFor();
+        await page.locator("header").getByText("正在保存…").waitFor({state:"hidden"});
         assert.deepEqual(errors,[]);
         console.log(mobile?"Mobile maintenance passed":"Desktop weight loss passed");
       }catch(e){

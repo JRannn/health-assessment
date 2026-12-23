@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{--ink:#102f29;--green:#105347;--accent:#ec693b;--muted:#547268;--line:#d7e5de;--mint:#edf6f0;--serif:"Noto Serif SC","Songti SC","STSong","SimSun",serif}
+:root{--ink:#102f29;--green:#105347;--accent:#ec693b;--muted:#547268;--line:#d7e5de;--mint:#edf6f0;--serif:"Noto Serif SC","Songti SC","STSong","SimSun","Noto Serif SC Variable",serif}
 body{margin:0;background:#f3f7f2;color:var(--ink);font:16px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}
 main{max-width:1180px;width:91%;margin:auto;min-height:100svh;display:flex;flex-direction:column}
 header,.brand,.row,.digits,.tags,.switch,.options button,.locked{display:flex;align-items:center}
