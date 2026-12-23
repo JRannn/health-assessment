@@ -1,7 +1,7 @@
 import { Prisma, type Assessment } from "@prisma/client";
 import { evaluateHealth } from "../domain/algorithm/index.ts";
 import { HealthEvaluationError, assessmentInputSchema } from "../shared/health.ts";
-import { answers, progress } from "./assessments.ts";
+import { answers, completion } from "./assessments.ts";
 import { db } from "./db.ts";
 import { ApiError, parse } from "./http.ts";
 import { resultRecord } from "./resultRecord.ts";
@@ -19,7 +19,7 @@ function conflict(currentVersion: number) {
 }
 
 function calculate(row: Assessment, submittedAt: Date) {
-  const missingSteps = progress(row).steps.filter(s => !s.completed).map(s => s.key);
+  const missingSteps = completion(row).steps.filter(s => !s.completed).map(s => s.key);
   if (missingSteps.length) {
     throw new ApiError(422, "SUBMISSION_INCOMPLETE", "请完成剩余问题", { missingSteps });
   }

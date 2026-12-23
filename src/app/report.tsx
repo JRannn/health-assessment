@@ -4,7 +4,7 @@ import type { CurvePoint } from "../shared/health";
 export interface Report {
   access:"preview"|"full";
   summary:{bmi:number;bmiCategory:string;currentWeightKg:number;targetWeightKg:number;targetDate:string|null};
-  details?:{dailyKcal:number;bmrKcal:number;tdeeKcal:number;durationDays:number|null;curve:CurvePoint[]};
+  details?:{maintenanceFloorApplied:boolean;dailyAdjustmentKcal:number;dailyKcal:number;bmrKcal:number;tdeeKcal:number;durationDays:number|null;curve:CurvePoint[]};
   lockedFeatures?:{key:string;title:string}[];
   methodology?:{basis:string[]};
   subscription?:{expiresAt:string};
@@ -21,8 +21,6 @@ function LockedExample({forecast}:{forecast:boolean}){
     <h3>每日能量分析{forecast?"与体重预测":""}</h3>
     <div className="masked">
       <div className="demoData" aria-hidden="true">
-        <strong>1,860 kcal</strong>
-        <div>基础代谢　1,450 kcal　　每日消耗　2,160 kcal</div>
         {Array.from({length:32},(_,i)=><i key={i} style={{height:(35+24*Math.sin(i/4)+i)+"%"}}/>)}
       </div>
       <div className="frost" aria-hidden="true"/>
@@ -63,7 +61,7 @@ function Forecast({points,summary:s}:{points:CurvePoint[];summary:Report["summar
       {coords.map(([x,y],i)=><circle key={i} cx={x} cy={y} r={i===0||i===coords.length-1?6:3} fill={i===coords.length-1?"#fa7547":"#116357"}><title>{detailed?title(points[i]):i===0?start:end}</title></circle>)}
     </svg>
     <div className="row"><small>{start}</small><small>{end}</small></div>
-    {detailed&&<details><summary>查看各阶段数据</summary>{points.map(p=><p key={p.dayOffset}>{title(p)}</p>)}</details>}
+    {detailed&&<details><summary>查看各阶段数据（UTC）</summary>{points.map(p=><p key={p.dayOffset}>{title(p)}</p>)}</details>}
   </section>;
 }
 
@@ -106,8 +104,9 @@ export function Results({report,restart,busy}:{report:Report;restart:()=>void;bu
     <section className="score">身体质量指数 · BMI<div><strong><Count value={s.bmi} digits={2}/></strong>　{category[s.bmiCategory]}</div>
       <div className="scale"><i style={{left:Math.max(1,Math.min(99,(s.bmi-12)*4))+"%"}}/></div>
       <div className="row"><span>{s.currentWeightKg} kg {s.targetDate?"→ "+s.targetWeightKg+" kg":"· 维持体重"}</span>
-      {s.targetDate&&<span>预计 {s.targetDate}</span>}</div>
+      {s.targetDate&&<span>预计 {s.targetDate}（UTC）</span>}</div>
     </section>
+    {!d&&!s.targetDate&&<p>你的目标是维持当前体重，所以没有设定达标日期。完整报告会把基础代谢与每日总消耗放在一起比较，帮助你理解每日摄入估算。</p>}
     {!d&&<LockedExample forecast={!!s.targetDate}/>}
     {d&&<><section className="energy"><h3>每日摄入估算</h3><strong><Count value={d.dailyKcal}/></strong> kcal
       {([["基础代谢",d.bmrKcal],["每日消耗",d.tdeeKcal]] as const).map(([name,n])=>
@@ -116,7 +115,9 @@ export function Results({report,restart,busy}:{report:Report;restart:()=>void;bu
           <div><i style={{width:100*n/Math.max(d.tdeeKcal,d.bmrKcal)+"%"}}/></div>
         </div>)}
       {d.durationDays&&<p>预计周期 {d.durationDays} 天</p>}</section>
-      <Forecast points={d.curve} summary={s}/>
+      {d.maintenanceFloorApplied
+        ? <p role="note">本次估算触及摄入下限，比预计每日消耗高 {d.dailyAdjustmentKcal} kcal。此数值无法用于预测体重维持，因此不显示每周变化或维持曲线。</p>
+        : <Forecast points={d.curve} summary={s}/>}
       <details><summary>估算依据</summary>{report.methodology?.basis.map(t=><p key={t}>{t}</p>)}</details>
       <p>会员有效期至 {report.subscription?.expiresAt.slice(0,10)}（UTC）</p></>}
     <button className="plain restart" disabled={busy} onClick={restart}>

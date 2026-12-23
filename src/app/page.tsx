@@ -7,6 +7,8 @@ import { Results, type Report } from "./report";
 
 interface Draft {
   id:string; version:number; status:"in_progress"|"completed"; nextStep:Step|null;
+  validationCode?:string|null;
+  activityIssues?:Record<string,string>;
   answers:Answers; progress:{completed:number;total:number};
 }
 interface Plan {code:string;name:string;durationDays:number;priceCents:number;currency:string}
@@ -69,7 +71,11 @@ export default function Home(){
   const dialog = useRef<HTMLDialogElement>(null);
   const lock = useRef(false);
   const path = "assessments/"+draft?.id;
-  const route = stepsFor(draft?.answers.primaryGoal);
+  const [goalPreview,previewGoal]=useState<Answers["primaryGoal"]>();
+  const route = stepsFor(step==="goal"&&goalPreview?goalPreview:draft?.answers.primaryGoal);
+  const answered=route.filter(item=>draft&&summary(item,draft.answers)).length;
+  const editGoal=useRef(false);
+  const restartDialog=useRef<HTMLDialogElement>(null);
   const index = step?route.indexOf(step):0;
 
   async function run(label:string, action:()=>Promise<void>){
@@ -106,9 +112,9 @@ export default function Home(){
     return ()=>{live=false};
   },[]);
   useEffect(()=>{
-    if(report)document.querySelector(".reportBody")?.scrollIntoView();
+    if(report)document.querySelector(".results")?.scrollIntoView();
     else if(!scrollChange.current){
-      if(!step||step==="goal")window.scrollTo(0,0);
+      if(!step||(step==="goal"&&!editGoal.current))window.scrollTo(0,0);
       else {
         document.querySelector(".stack")?.scrollIntoView();
         const quiz=document.querySelector(".quiz");
@@ -116,6 +122,16 @@ export default function Home(){
       }
     }
     scrollChange.current=false;
+    editGoal.current=false;
+    // The outgoing panel can still be collapsing. Correct only a covered title.
+    const stack=document.querySelector(".stack");
+    const reveal=()=>{
+      const target=stack?.querySelector(report?".results":".quiz");
+      const bottom=document.querySelector("header")?.getBoundingClientRect().bottom??0;
+      if(target&&target.getBoundingClientRect().top<bottom-1)target.scrollIntoView();
+    };
+    const timer=window.setTimeout(reveal,580);
+    return ()=>clearTimeout(timer);
   },[step,report]);
 
   // Only the server knows whether a no-op edit increments the version.
@@ -160,7 +176,7 @@ export default function Home(){
       if(saved)update(saved);
     });
     if(step!=="activity"){
-      update({...draft,answers});
+      update({...draft,answers,activityIssues:undefined});
       const next=stepsFor(answers.primaryGoal);
       changeStep(next[next.indexOf(step)+1]??"activity");
       return;
@@ -169,6 +185,7 @@ export default function Home(){
       const saved=await job;
       if(!saved)return;
       if(saved.nextStep){changeStep(saved.nextStep);return}
+      if(saved.validationCode)throw new Failure(saved.validationCode,"请核对测评数据与目标");
       wait("正在生成报告");
       await request(path+"/submit","POST",{version:saved.version});
       await load(draft.id);
@@ -192,14 +209,26 @@ export default function Home(){
       sessionStorage.removeItem(pendingKey);dialog.current?.close();
     });
   }
+  function correctionButton(code:string){
+    const correction:Step = code==="GOAL_INCOMPATIBLE_WITH_BMI"||code==="PLAN_INFEASIBLE"?"goal":
+      draft?.answers.primaryGoal==="maintain_weight"?"weight":"target_weight";
+    return <button type="button" className="plain" onClick={()=>changeStep(correction)}>核对{labels[correction]}</button>;
+  }
+  function checkActivity(level:string){
+    const code=draft?.activityIssues?.[level];
+    if(!code||error.code===code)return null;
+    return <div role="alert">{messages[code]??"请核对测评数据与目标"}{correctionButton(code)}</div>;
+  }
   const errorBox=error.text&&<div role="alert">{error.text}
     {(reloadCodes.includes(error.code)||error.code==="INIT")&&<button className="plain" onClick={()=>location.reload()}>重新加载</button>}
     {messages[error.code]&&step==="activity"&&!reloadCodes.includes(error.code)&&
-      <button className="plain" onClick={()=>{changeStep("goal")}}>核对答案</button>}
+      correctionButton(error.code)}
   </div>;
   const [leaving,setLeaving]=useState<Step>();
   function changeStep(next:Step){
     if(next===step)return;
+    editGoal.current=next==="goal";
+    previewGoal(undefined);
     setLeaving(scrollChange.current?undefined:step);
     setFraction(0);
     warn({code:"",text:""});
@@ -216,7 +245,47 @@ export default function Home(){
     const header=document.querySelector("header");
     if(!stack||!header)return;
     const intro=()=>stack.getBoundingClientRect().top-header.getBoundingClientRect().bottom;
-    let distance=0, length=0;
+    let distance=0, length=0, idle=0, frame=0;
+    let touching=false;
+    function stopSnap(){
+      clearTimeout(idle);
+      cancelAnimationFrame(frame);
+    }
+    function snapWhenIdle(){
+      stopSnap();
+      if(!distance||touching||railDrag.current)return;
+      idle=window.setTimeout(()=>{
+        const from=distance;
+        const forward=from>0;
+        const control=forward?stack?.querySelector<HTMLFormElement>(".quiz form[data-ready=true]"):
+          stack?.querySelector<HTMLButtonElement>(".sheet:has(+ .quiz) .sheetTitle:enabled");
+        const to=control&&Math.abs(from)>=length/2?Math.sign(from)*length:0;
+        const start=performance.now();
+        const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+        function settle(now:number){
+          const t=reduced?1:Math.min(1,Math.max(0,(now-start)/180));
+          distance=to+(from-to)*(1-t)**3;
+          if(t<1){
+            setFraction(distance/length);
+            frame=requestAnimationFrame(settle);
+            return;
+          }
+          distance=0;
+          setFraction(0);
+          if(to&&control?.isConnected){
+            if(control instanceof HTMLFormElement&&control.dataset.ready==="true"){
+              scrollChange.current=true;
+              control.requestSubmit();
+            }else if(control instanceof HTMLButtonElement&&!control.disabled){
+              scrollChange.current=true;
+              control.click();
+            }
+          }
+          paint();
+        }
+        frame=requestAnimationFrame(settle);
+      },350);
+    }
     function move(event:Event,delta:number){
       if(!delta||!event.cancelable)return;
       const body=stack?.querySelector<HTMLElement>(".quiz .sheetBody");
@@ -269,7 +338,9 @@ export default function Home(){
       distance=0;
     }
     function routeScroll(e:Event,delta:number){
+      stopSnap();
       move(e,delta);
+      snapWhenIdle();
       if(!e.defaultPrevented){
         e.preventDefault();
         window.scrollBy({top:delta,behavior:"instant"});
@@ -283,7 +354,15 @@ export default function Home(){
     }
     let touch:Touch|undefined;
     function startTouch(e:TouchEvent){
+      touching=true;
+      stopSnap();
       touch=e.touches.length===1?e.touches[0]:undefined;
+    }
+    function endTouch(e:TouchEvent){
+      if(e.touches.length)return;
+      touch=undefined;
+      touching=false;
+      snapWhenIdle();
     }
     function drag(e:TouchEvent){
       if(!touch||e.touches.length!==1||!e.cancelable)return;
@@ -291,6 +370,8 @@ export default function Home(){
       let delta=touch.clientY-point.clientY;
       const horizontal=Math.abs(point.clientX-touch.clientX);
       touch=point;
+      const ruler=(e.target as Element).closest(".ruler");
+      if(ruler?.getAttribute("data-axis")==="x"){e.preventDefault();return}
       if(Math.abs(delta)<=horizontal)return;
       // Keep an unanswered question in view, including after a long flick.
       if(delta>0&&!distance&&!stack?.querySelector(".quiz form[data-ready=true]")){
@@ -321,6 +402,7 @@ export default function Home(){
     function grab(e:PointerEvent){
       if(e.button!==0)return;
       const {top,height,scale}=measure();
+      stopSnap();
       rail!.setPointerCapture(e.pointerId);
       railDrag.current={id:e.pointerId,y:e.clientY,scale};
       if(e.target!==thumb)routeScroll(e,(e.clientY-top-height/2)*scale);
@@ -334,7 +416,7 @@ export default function Home(){
       if(delta)routeScroll(e,delta);
       paint();
     }
-    function release(){railDrag.current=null}
+    function release(){railDrag.current=null;snapWhenIdle()}
     const observer=new ResizeObserver(paint);
     observer.observe(stack);
     observer.observe(stack.querySelector(".quiz .sheetBody")!);
@@ -345,9 +427,14 @@ export default function Home(){
     window.addEventListener("resize",paint);
     paint();
     window.addEventListener("wheel",wheel,{capture:true,passive:false});
+    window.addEventListener("touchend",endTouch);
+    window.addEventListener("touchcancel",endTouch);
     window.addEventListener("touchstart",startTouch,{passive:true});
     window.addEventListener("touchmove",drag,{passive:false});
     return ()=>{
+      stopSnap();
+      window.removeEventListener("touchend",endTouch);
+      window.removeEventListener("touchcancel",endTouch);
       observer.disconnect();
       rail.removeEventListener("pointerdown",grab);
       rail.removeEventListener("pointermove",slide);
@@ -364,7 +451,7 @@ export default function Home(){
   return <main className="landing">
     {step&&<div className="scrollRail" aria-hidden="true"><div/></div>}
     <header><div className="brand"><svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="13" fill="#104e43"/><circle cx="26" cy="12" r="4" fill="#ff935d"/><path d="M7 28L16 14l9 14m-6 0 6-9 7 9" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round"/></svg>睿迄科技</div>
-      {(step||report)&&<span className={report?"privacy reportLabel":"privacy"}>{report?"健康报告":saving?"正在保存…":"测评进度　"+(index+1)+" / "+route.length}</span>}</header>
+      {(step||report)&&<span className={report?"privacy reportLabel":"privacy"}>{report?"健康报告":saving?"正在保存…":"已答　"+answered+" / "+route.length}</span>}</header>
     {!report&&<article className="welcome">
       <div className="content"><div className="eyebrow"><i/> 匿名健康测评　/　约 60 秒</div>
           <svg className="pulse" aria-hidden="true" viewBox="0 0 180 48">
@@ -372,7 +459,7 @@ export default function Home(){
           </svg>
           <h1>先看见，再改变<span>。</span></h1>
           <p>从身体数据到日常运动，回答几个简单的问题，了解你的健康基线和目标进度。</p>
-          <small className="note">{busy&&!draft?busy:"自动保存，可在此浏览器继续填写"}</small>{!draft&&errorBox}</div>
+          <small className="note">{busy&&!draft?busy:"自动保存，可在此浏览器继续填写"}</small>{step==="goal"&&<button className="scrollCue" onClick={()=>document.querySelector(".stack")?.scrollIntoView()}>向下滑动答题 ↓</button>}{!draft&&errorBox}</div>
     </article>}
     {draft&&<div className="stack">
       {route.map((item,i)=>{
@@ -388,13 +475,13 @@ export default function Home(){
             onClick={editable?()=>changeStep(item):undefined}
             aria-expanded={current}>
             <span>STEP 0{i+1}　·　{labels[item]}</span>
-            <span>{advance?<><span className="pending">请先完成上题</span><span className="ready">下滑或点击继续 ↓</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
+            <span>{advance?<>{answer&&<>{answer}　</>}<span className="pending">请先完成上题</span><span className="ready">下滑或点击继续 ↓</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
           </button>
           <div className="sheetBody" style={fraction?{gridTemplateRows:share+"fr",transition:"none"}:undefined} inert={!current}><div>
           {(current||preview||leaving===item)&&<div className="panel">
             <div aria-busy={!!busy}>
               {busy==="正在生成报告"?<div role="status"><h1>正在生成报告…</h1><p>正在计算健康基线和目标进度。</p></div>:
-            <Question answers={draft.answers} step={item} send={save} busy={!!busy||!current} last={item==="activity"} active={current}/>}
+            <Question onGoalChange={previewGoal} checkActivity={checkActivity} answers={draft.answers} step={item} send={save} busy={!!busy||!current} last={item==="activity"} active={current}/>}
               {current&&errorBox}
             </div>
           </div>}
@@ -403,14 +490,23 @@ export default function Home(){
       })}
       <section className="sheet results">
         <div className="sheetTitle">健康报告</div>
-        {report&&<div className="reportBody"><Results report={report} busy={!!busy} restart={()=>run("正在创建测评",async()=>{
-            const row=await request<Draft>("assessments","POST",{});
-            await load(row.id);
-          })}/>{!plan&&errorBox}</div>}
+        {report&&<div className="reportBody"><Results report={report} busy={!!busy} restart={()=>restartDialog.current?.showModal()}/>{!plan&&errorBox}</div>}
       </section>
     </div>}
     {report&&!report.details&&<Membership start={open} busy={!!busy}/>}
     <footer>仅供 18 岁及以上用户参考，测评结果不构成医疗建议。</footer>
+    <dialog ref={restartDialog} aria-labelledby="restart-title">
+      <h2 id="restart-title">重新测评？</h2>
+      <p>开始后将离开当前报告，页面暂不支持查看历史报告。</p>
+      <button className="primary" onClick={()=>{
+        restartDialog.current?.close();
+        run("正在创建测评",async()=>{
+          const row=await request<Draft>("assessments","POST",{});
+          await load(row.id);
+        });
+      }}>确认重新测评</button>
+      <button className="plain" onClick={()=>restartDialog.current?.close()}>留在当前报告</button>
+    </dialog>
     <dialog ref={dialog} onCancel={e=>{if(busy)e.preventDefault()}} onClose={()=>{offer(undefined);warn({code:"",text:""})}}>
       {plan&&<><small className="eyebrow">模拟支付 · 不会真实扣款</small><h2>解锁完整健康报告</h2>
         {report?.lockedFeatures?.map(f=><p key={f.key}>✓　{f.title}</p>)}

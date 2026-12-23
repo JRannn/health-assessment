@@ -19,19 +19,8 @@ function validationError(): HealthEvaluationError {
   return new HealthEvaluationError([{ code: "VALIDATION_ERROR" }]);
 }
 
-/**
- * Pure `health-eval@1.0.0` evaluator.
- * Time is injected through submittedAt; this function never reads the clock or external state.
- */
-export const evaluateHealth: EvaluateHealth = (
-  input: AssessmentInput,
-  submittedAt: Date,
-): HealthResult => {
-  const parsed = assessmentInputSchema.safeParse(input);
-  if (!parsed.success) throw validationError();
-
-  const startDate = resolveStartDate(submittedAt);
-  const answers = parsed.data;
+// Run the same feasibility checks for draft readiness without generating a curve.
+export function calculatePlan(answers: AssessmentInput) {
   const currentWeightKg = toDecimal(answers.currentWeightKg);
   const targetWeightKg = toDecimal(answers.targetWeightKg);
   const heightCm = toDecimal(answers.heightCm);
@@ -72,7 +61,6 @@ export const evaluateHealth: EvaluateHealth = (
   });
 
   let durationDays: number | null = null;
-  let targetDate: string | null = null;
 
   // Steps 5–6: lose/gain only; maintain returns null duration/date and a single curve point.
   if (goal !== "maintain_weight") {
@@ -91,9 +79,26 @@ export const evaluateHealth: EvaluateHealth = (
         },
       ]);
     }
-    targetDate = addUtcDays(startDate, durationDays);
   }
 
+  return { currentWeightKg, targetWeightKg, bmi, bmrKcal, tdeeKcal, intake, durationDays };
+}
+
+/**
+ * Pure `health-eval@1.0.0` evaluator.
+ * Time is injected through submittedAt; this function never reads the clock or external state.
+ */
+export const evaluateHealth: EvaluateHealth = (
+  input: AssessmentInput,
+  submittedAt: Date,
+): HealthResult => {
+  const parsed = assessmentInputSchema.safeParse(input);
+  if (!parsed.success) throw validationError();
+
+  const startDate = resolveStartDate(submittedAt);
+  const answers = parsed.data;
+  const { currentWeightKg, targetWeightKg, bmi, bmrKcal, tdeeKcal, intake, durationDays } = calculatePlan(answers);
+  const targetDate = durationDays === null ? null : addUtcDays(startDate, durationDays);
   const curve = buildCurve({
     currentWeightKg,
     targetWeightKg,

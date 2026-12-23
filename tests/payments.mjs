@@ -74,6 +74,18 @@ export async function payments(seeds) {
     assert.deepEqual(replay.body.subscription,receipt);
     assert.equal(replay.body.idempotent,true);
 
+    await db.plan.update({where:{code:planCode},data:{isActive:false}});
+    try {
+      const retired = await request(alias,200,free,order);
+      assert.equal(retired.body.idempotent,true);
+      assert.deepEqual(retired.body.subscription,receipt);
+      await request(pay,404,free,{planCode,eventId:"evt_retired_002"});
+      await request(pay,409,paid,order);
+      await request(pay,409,free,{...order,planCode:"inactive"});
+      assert.equal(await db.subscription.count({where:{userId:session.userId}}),1);
+    } finally {
+      await db.plan.update({where:{code:planCode},data:{isActive:true}});
+    }
     const repeat = {planCode,eventId:"evt_concurrent_001"};
     const races = await Promise.all(Array.from({length:5},async () => {
       const req = new Request(process.env.APP_ORIGIN,{method:"POST",headers:{

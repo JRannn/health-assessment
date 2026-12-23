@@ -39,17 +39,25 @@ export async function browserTest() {
         assert.equal(await page.locator("#membership").count(),0);
         await page.waitForTimeout(650);
         await snap("home");
+        async function visibleBelowHeader(selector){
+          await page.waitForTimeout(680);
+          const {top,bottom,bar,h}=await page.locator(selector).evaluate(el=>{
+            const {top,bottom}=el.getBoundingClientRect();
+            return {top,bottom,bar:document.querySelector("header").getBoundingClientRect().bottom,h:innerHeight};
+          });
+          assert.ok(top>=bar-1&&bottom<=h,selector+" "+JSON.stringify({top,bottom,bar,h}));
+        }
         const gap=()=>page.evaluate(()=>document.querySelector(".stack").getBoundingClientRect().top-document.querySelector("header").getBoundingClientRect().bottom);
         const exposed=await page.locator(".quiz .sheetTitle").evaluate(el=>innerHeight-el.getBoundingClientRect().bottom);
         assert.ok(exposed>=0&&exposed<page.viewportSize().height*.021);
         assert.equal(await page.locator(".results>.sheetTitle").evaluate(el=>getComputedStyle(el).color),await page.locator(".quiz .sheetTitle span").first().evaluate(el=>getComputedStyle(el).color));
         const cdp=mobile?await page.context().newCDPSession(page):null;
-        async function flick(from,to){
+        async function flick(from,to,wait=450){
           const send=(type,y)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:y==null?[]:[{x:174,y}]});
           await send("touchStart",from);
           for(let i=1;i<=4;i++)await send("touchMove",from+(to-from)*i/4);
           await send("touchEnd");
-          await page.waitForTimeout(450);
+          await page.waitForTimeout(wait);
         }
         if(mobile){
           const before=await gap();
@@ -70,7 +78,7 @@ export async function browserTest() {
         },{times:1});
         if(mobile){
           const height=await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight);
-          await flick(500,350);
+          await flick(500,350,80);
           assert.ok(Math.abs(await gap())<2);
           assert.ok(Math.abs(await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight)-height+150)<4);
         }else {
@@ -100,7 +108,8 @@ export async function browserTest() {
             await page.waitForFunction(([h,d])=>Math.abs(document.querySelector(".quiz .sheetBody").offsetHeight-h+d)<=2,[height,offset]);
           }
         }
-        await page.waitForTimeout(300);
+        await page.waitForTimeout(720);
+        assert.equal(await page.locator(".quiz .sheetBody").evaluate(el=>el.style.gridTemplateRows),"");
         assert.ok(await page.locator(".advance").getByText("点击继续",{exact:false}).isVisible());
         try {
           if(mobile)await click(/点击继续/);
@@ -137,8 +146,9 @@ export async function browserTest() {
           await page.mouse.wheel(0,-60);
           await page.waitForFunction(h=>document.querySelector(".quiz .sheetBody").offsetHeight===h,initial);
         }
-        await click(/点击继续/);
+        await page.getByLabel("年龄").press("Enter");
         await page.getByLabel("身高").waitFor();
+        await visibleBelowHeader(".quiz .sheetTitle");
         if(mobile)await click(/年龄.*32.*编辑/);
         else {
           await page.waitForTimeout(620);
@@ -149,7 +159,10 @@ export async function browserTest() {
           assert.ok(await page.getByLabel("身高").isVisible());
           assert.ok(Math.abs(await gap())<2);
           assert.ok(await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight<el.firstElementChild.scrollHeight-50));
-          await page.mouse.wheel(0,-600);
+          await page.waitForTimeout(450);
+          assert.equal(await page.locator(".quiz .sheetBody").evaluate(el=>el.style.gridTemplateRows),"");
+          const remainingHeight=await page.locator(".quiz .sheetBody").evaluate(el=>el.offsetHeight);
+          await page.mouse.wheel(0,-Math.round(remainingHeight*.7));
           await page.getByLabel("年龄").waitFor();
           for(const title of ["性别","目标"]){
             await page.mouse.wheel(0,-700);
@@ -175,6 +188,12 @@ export async function browserTest() {
         await click(/^cm$/);
         assert.equal(await page.getByLabel("身高").inputValue(),"170");
         await click(/点击继续/);
+        await page.getByLabel("当前体重").fill("400");
+        await click(/^lb$/);
+        assert.equal(await page.getByLabel("当前体重").inputValue(),"881.8");
+        assert.equal(await page.locator(".quiz form").getAttribute("data-ready"),"false");
+        await click(/^kg$/);
+        assert.equal(await page.getByLabel("当前体重").inputValue(),"400");
         await page.getByLabel("当前体重").fill("65");
         await click(/点击继续/);
         if(!mobile){
@@ -183,12 +202,30 @@ export async function browserTest() {
           await page.getByLabel("目标体重").fill("60");
           await click(/点击继续/);
         }
+        if(!mobile){
+          await page.getByText("正在保存…",{exact:true}).first().waitFor({state:"hidden"});
+          await click(/性别.*编辑/);
+          await page.locator(".sheetTitle").filter({hasText:"60 kg"}).waitFor();
+          assert.match(await page.locator(".privacy").innerText(),/6 \/ 7/);
+          await click(/目标.*编辑/);
+          await visibleBelowHeader(".quiz .sheetTitle");
+          await click(/维持体重/);
+          assert.equal(await page.locator(".sheetTitle").filter({hasText:"目标体重"}).count(),0);
+          assert.match(await page.locator(".privacy").innerText(),/5 \/ 6/);
+          await click(/减重/);
+          for(const title of ["目标","性别","年龄","身高","当前体重","目标体重"]){
+            await page.locator(".quiz .sheetTitle").filter({hasText:title}).waitFor();
+            await click(/点击继续/);
+          }
+        }
         await click(mobile?/当前体重.*编辑/:/目标体重.*编辑/);
         assert.equal(await page.getByLabel(mobile?"当前体重":"目标体重").inputValue(),mobile?"65":"60");
         await click(/点击继续/);
         await click(/每周 3/);
         await click(/提交并生成/);
         await page.getByText("免费报告").waitFor();
+        await visibleBelowHeader(".report .eyebrow");
+        assert.equal(await page.locator(".demoData").textContent(),"");
         await page.locator("#membership").getByText(/¥24.99/).waitFor();
         assert.equal(await page.getByText(/示例数据/).count(),0);
         assert.equal(await page.locator(".energy").count(),0);
@@ -208,6 +245,7 @@ export async function browserTest() {
         await page.getByText("会员报告").waitFor();
         await page.reload();
         await page.getByText("会员报告").waitFor();
+        await visibleBelowHeader(".report .eyebrow");
         assert.equal(await page.locator(".report svg[role=img]").count(),1);
         assert.equal(await page.locator(".example").count(),0);
         await page.locator(".energy").scrollIntoViewIfNeeded();
@@ -225,6 +263,10 @@ export async function browserTest() {
         await page.locator(".forecast").screenshot({path:"test-results/"+(mobile?"mobile":"desktop")+"-curve.png"});
         await snap("full");
         await click(/重新测评/);
+        await click(/留在当前报告/);
+        await page.getByText("会员报告").waitFor();
+        await click(/重新测评/);
+        await click(/确认重新测评/);
         await page.getByText("你最想先改变什么？").waitFor();
         await click(/减重/);
         await page.route("**/api/assessments/*",route=>route.abort(),{times:1});
@@ -234,6 +276,60 @@ export async function browserTest() {
         await click(/点击继续/);
         await page.getByRole("button",{name:/女性/}).first().waitFor();
         await page.locator("header").getByText("正在保存…").waitFor({state:"hidden"});
+        if(mobile){
+          await click(/男性/);
+          await click(/点击继续/);
+          const patches=[];
+          page.on("request",req=>{if(req.method()==="PATCH")patches.push(req.postDataJSON().step)});
+          for(const [label,value] of [["年龄","92"],["身高","228.8"],["当前体重","190.6"],["目标体重","141.7"]]){
+            const field=page.getByLabel(label);
+            await field.waitFor();
+            await page.waitForTimeout(650);
+            const slider=page.locator(".quiz .ruler");
+            await slider.scrollIntoViewIfNeeded();
+            const n=patches.length;
+            const swipe=async(dx,dy)=>{
+              const {x,y,width,height}=await slider.boundingBox();
+              for(let i=0;i<=5;i++){
+                await cdp.send("Input.dispatchTouchEvent",{type:i?"touchMove":"touchStart",
+                  touchPoints:[{x:x+width/2+dx*i/5,y:y+height/2+dy*i/5}]});
+              }
+              await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+              await page.waitForTimeout(120);
+            };
+            await swipe(0,-110);
+            await swipe(10,-110);
+            assert.equal(await field.inputValue(),"");
+            assert.equal(await page.locator(".quiz form").getAttribute("data-ready"),"false");
+            assert.equal(patches.length,n);
+            if(label==="年龄"){
+              await swipe(-30,0);
+              assert.equal(await field.inputValue(),"35");
+              await swipe(10,-55);
+              assert.equal(await field.inputValue(),"35");
+              await field.fill("");
+            }
+            if(label==="目标体重"){
+              await field.fill("50");
+              await page.getByText(/目标 BMI 超出/).waitFor();
+              assert.equal(await page.locator(".quiz form").getAttribute("data-ready"),"false");
+            }
+            await field.fill(value);
+            await click(/点击继续/);
+          }
+          await click(/几乎不运动/);
+          await page.getByText(/预计周期超过/).waitFor();
+          assert.ok(await page.getByRole("button",{name:/提交并生成/}).isDisabled());
+          await click(/核对目标体重/);
+          await page.getByLabel("目标体重").waitFor();
+          assert.equal(await page.getByLabel("目标体重").inputValue(),"141.7");
+          await page.getByLabel("目标体重").fill("180");
+          await click(/点击继续/);
+          await click(/几乎不运动/);
+          await click(/提交并生成/);
+          await page.getByText("会员报告").waitFor();
+          console.log("Touch axis, target BMI and duration correction passed");
+        }
         assert.deepEqual(errors,[]);
         console.log(mobile?"Mobile maintenance passed":"Desktop weight loss passed");
       }catch(e){

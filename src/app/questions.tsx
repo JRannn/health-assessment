@@ -1,4 +1,7 @@
-import { useRef, useState } from "react";
+import { CONSTANTS } from "../domain/algorithm/constants";
+import { computeBmiExact } from "../domain/algorithm/bmi";
+import { toDecimal } from "../domain/algorithm/numeric";
+import { useRef, useState, type ReactNode } from "react";
 import type { AssessmentInput, Step } from "../shared/questionnaire";
 
 export type Answers = Partial<AssessmentInput>;
@@ -29,7 +32,9 @@ export function summary(step:Step,a:Answers){
   return n==null?undefined:n+(step==="height"?" cm":step==="age"?" 岁":" kg");
 }
 
-export function Question({step,answers,send,busy,last,active}:{active:boolean;
+export function Question({step,answers,send,busy,last,active,checkActivity,onGoalChange}:{active:boolean;
+  onGoalChange:(goal:Answers["primaryGoal"])=>void;
+  checkActivity?:(level:string)=>ReactNode;
   step:Step; answers:Answers; send:(data:Answers)=>void; busy:boolean; last:boolean;
 }) {
   const name = step==="goal"?"primaryGoal":step==="gender"?"gender":step==="activity"?"activityLevel":field[step];
@@ -43,7 +48,8 @@ export function Question({step,answers,send,busy,last,active}:{active:boolean;
   const convert = (n:number) => Math.round(n*10)/10;
   const number = original ?? (imperial?convert(Number(value)*factor):Number(value));
   const shown = (n:number) => imperial?convert(n/factor):n;
-  const hint = !numeric || !value ? "" :
+  const activityError=last&&active&&value?checkActivity?.(value):null;
+  const inputHint = !numeric || !value ? "" :
     !/^\d+(\.\d)?$/.test(value) || (step==="age"&&!Number.isInteger(number)) ?
       (step==="age"?"请填写整数周岁":"请填写数字，最多保留一位小数") :
     number<min || number>max ? "请填写 "+shown(min)+" 至 "+shown(max)+" "+(imperial?alternate:unit) :
@@ -51,7 +57,14 @@ export function Question({step,answers,send,busy,last,active}:{active:boolean;
       (answers.primaryGoal==="lose_weight"?answers.currentWeightKg-number:number-answers.currentWeightKg)<0.49999 ?
       "目标需要比当前体重至少"+(answers.primaryGoal==="lose_weight"?"低":"高")+" 0.5 kg" : "";
 
-  const drag=useRef<{x:number;start:number} | null>(null);
+  const checkBmi=step==="target_weight"||(step==="weight"&&answers.primaryGoal==="maintain_weight");
+  const bmi=checkBmi&&value&&!inputHint&&answers.heightCm
+    ?computeBmiExact(toDecimal(number),toDecimal(answers.heightCm)):null;
+  const {min:low,max:high}=CONSTANTS.targetBmiRange;
+  const hint=inputHint||(bmi&&(bmi.lt(low)||bmi.gt(high))
+    ?"按所填身高，目标 BMI 超出测评范围（"+low+"–"+high+"），请核对身高或体重。":"");
+
+  const drag=useRef<{x:number;y:number;start:number;axis?:"x"|"y"} | null>(null);
   const baseline=shown(step==="age"?32:step==="height"?170:65);
   const position=value&&Number.isFinite(+value)?+value:baseline;
   const tick=step==="age"?1:0.1;
@@ -59,9 +72,9 @@ export function Question({step,answers,send,busy,last,active}:{active:boolean;
     keep(null);
     set(String(Math.max(shown(min),Math.min(shown(max),convert(n)))));
   }
-  return <form id={active?"question":undefined} data-ready={!!value&&!hint&&!busy} onSubmit={e=>{
+  return <form id={active?"question":undefined} data-ready={!!value&&!hint&&!activityError&&!busy} onSubmit={e=>{
     e.preventDefault();
-    if(!value || hint || busy){
+    if(!value || hint || activityError || busy){
       e.currentTarget.querySelector<HTMLElement>("input,.options button")?.focus();
       return;
     }
@@ -71,21 +84,21 @@ export function Question({step,answers,send,busy,last,active}:{active:boolean;
     <fieldset disabled={busy}>
     {step==="goal"||step==="gender"||step==="activity" ?
       <div className="options">{options[step].map(([key,title,sub,icon])=>
-        <button type="button" key={key} aria-pressed={key===value} onClick={()=>set(key)}>
+        <button type="button" key={key} aria-pressed={key===value} onClick={()=>{set(key);if(step==="goal")onGoalChange(key as Answers["primaryGoal"])}}>
           {icon&&<b>{icon}</b>}<span>{title}{sub&&<small>{sub}</small>}</span><i/>
         </button>)}</div> :
       <div className="measure">
         {alternate&&<div className="switch">{[unit,alternate].map((u,i)=>
           <button type="button" key={u} aria-pressed={imperial===!!i} onClick={()=>{
-            if(imperial===!!i || hint) return;
-            if(value){keep(number);set(String(i?convert(number/factor):number));}
+            if(imperial===!!i) return;
+            if(/^\d+(\.\d)?$/.test(value)){keep(number);set(String(i?convert(number/factor):number));}
             toggle(!!i);
           }}>{u}</button>)}</div>}
         <div className="digits">
-          <button type="button" aria-label="减少" disabled={!value||!!hint||number<=min} onClick={()=>{keep(null);set(String(Math.max(shown(min),convert(+value-1))))}}>−</button>
+          <button type="button" aria-label="减少" disabled={!value||!!inputHint||number<=min} onClick={()=>{keep(null);set(String(Math.max(shown(min),convert(+value-1))))}}>−</button>
           <input aria-label={active?labels[step]:undefined} placeholder={step==="height"?"170":step==="age"?"32":"65"} value={value}
             inputMode={step==="age"?"numeric":"decimal"} maxLength={6} onChange={e=>{keep(null);set(e.target.value)}}/>
-          <button type="button" aria-label="增加" disabled={!value||!!hint||number>=max} onClick={()=>{keep(null);set(String(Math.min(shown(max),convert(+value+1))))}}>+</button>
+          <button type="button" aria-label="增加" disabled={!value||!!inputHint||number>=max} onClick={()=>{keep(null);set(String(Math.min(shown(max),convert(+value+1))))}}>+</button>
         </div>
         <strong>{imperial?alternate:unit}</strong><div className="ruler" role="slider" tabIndex={0}
           aria-label="拖动刻度" aria-valuemin={shown(min)} aria-valuemax={shown(max)}
@@ -100,13 +113,20 @@ export function Question({step,answers,send,busy,last,active}:{active:boolean;
           onPointerDown={e=>{
             if(busy||!e.isPrimary||e.button!==0)return;
             e.currentTarget.setPointerCapture(e.pointerId);
-            drag.current={x:e.clientX,start:position};
+            drag.current={x:e.clientX,y:e.clientY,start:position};
           }}
           onPointerMove={e=>{
             if(!drag.current||busy||!e.currentTarget.hasPointerCapture(e.pointerId))return;
-            adjust(drag.current.start+Math.round((drag.current.x-e.clientX)/10)*tick);
+            const gesture=drag.current;
+            const dx=gesture.x-e.clientX,dy=gesture.y-e.clientY;
+            if(!gesture.axis){
+              if(Math.max(Math.abs(dx),Math.abs(dy))<6)return;
+              gesture.axis=Math.abs(dx)>Math.abs(dy)?"x":"y";
+              e.currentTarget.dataset.axis=gesture.axis;
+            }
+            if(gesture.axis==="x")adjust(gesture.start+Math.round(dx/10)*tick);
           }}
-          onLostPointerCapture={()=>{drag.current=null}}/>
+          onLostPointerCapture={e=>{drag.current=null;delete e.currentTarget.dataset.axis}}/>
         <p>{shown(min)} – {shown(max)} {imperial?alternate:unit}{step==="target_weight"&&answers.currentWeightKg?" · 当前 "+answers.currentWeightKg+" kg":""}</p>
         {hint&&<div role="alert">{hint}</div>}
       </div>}
@@ -117,6 +137,7 @@ export function Question({step,answers,send,busy,last,active}:{active:boolean;
           onClick={()=>select(picked?extras.filter(k=>k!==key):[...extras,key])}>{extra[key]}</button>;
       })}</div></>}
     </fieldset>
-    {last&&<button className="primary" disabled={busy||!value||!!hint}>{busy?"正在保存…":"提交并生成报告"}<span>→</span></button>}
+    {activityError}
+    {last&&<button className="primary" disabled={busy||!value||!!hint||!!activityError}>{busy?"正在保存…":"提交并生成报告"}<span>→</span></button>}
   </form>;
 }

@@ -1,3 +1,6 @@
+import { submit } from "../src/server/submit.ts";
+import { progress } from "../src/server/assessments.ts";
+import { report } from "../src/server/results.ts";
 import assert from "node:assert/strict";
 import { POST } from "../src/app/api/assessments/[id]/submit/route.ts";
 import { PATCH } from "../src/app/api/assessments/[id]/route.ts";
@@ -25,12 +28,29 @@ export async function submission(seeds) {
     assert.equal(missing.body.error.details.missingSteps.length,7);
     await db.assessment.update({where:{id},data:{...sample,currentWeightKg:48,targetWeightKg:47,version:2}});
     assert.equal((await call({version:1})).status,409);
+    const blocked=progress(await db.assessment.findUniqueOrThrow({where:{id}}));
+    assert.equal(blocked.nextStep,null);
+    assert.equal(blocked.canSubmit,false);
+    assert.equal(blocked.validationCode,"TARGET_BMI_OUT_OF_RANGE");
     const invalid = await call({version:2});
     assert.equal(invalid.status,422);
     assert.deepEqual(invalid.body.error.details.issues.map(i=>i.code),
       ["TARGET_BMI_OUT_OF_RANGE","GOAL_INCOMPATIBLE_WITH_BMI"]);
     assert.equal(await db.result.count({where:{assessmentId:id}}),0);
     await db.assessment.update({where:{id},data:{...sample,version:3}});
+    // Only the isolated embedded database may receive this fault injection.
+    assert.match(process.env.DATABASE_URL??"",/^postgresql:\/\/postgres:[a-f0-9]{48}@127\.0\.0\.1:\d+\/health_test$/);
+    await db.$executeRaw`ALTER TABLE result_curve_points ADD CONSTRAINT test_fail_curve CHECK (false) NOT VALID`;
+    try {
+      await assert.rejects(submit(userId,id,3),/test_fail_curve/);
+      const row=await db.assessment.findUniqueOrThrow({where:{id},include:{result:true}});
+      assert.equal(row.status,"in_progress");
+      assert.equal(row.version,3);
+      assert.equal(row.submittedAt,null);
+      assert.equal(row.result,null);
+    } finally {
+      await db.$executeRaw`ALTER TABLE result_curve_points DROP CONSTRAINT test_fail_curve`;
+    }
     const pair = await Promise.all([call({version:3}),call({version:3})]);
     assert.deepEqual(pair.map(r=>r.status),[200,200]);
     assert.deepEqual(pair.map(r=>r.body.alreadySubmitted).sort(),[false,true]);
@@ -65,6 +85,18 @@ export async function submission(seeds) {
     assert.equal(flat.durationDays,null);
     assert.equal(flat.targetDate,null);
     assert.equal(flat.curvePoints.length,1);
+    id=(await db.assessment.create({data:{...sample,userId,primaryGoal:"maintain_weight",
+      age:100,heightCm:90,currentWeightKg:25,targetWeightKg:25,activityLevel:"sedentary"}})).id;
+    assert.equal((await call({version:1})).status,200);
+    assert.equal((await report(userId,id)).access,"preview");
+    await db.subscription.updateMany({where:{userId},data:{startsAt:new Date(Date.now()-1000),expiresAt:new Date(Date.now()+60000)}});
+    const {details}=await report(userId,id);
+    assert.equal(details.maintenanceFloorApplied,true);
+    assert.equal(details.dailyAdjustmentKcal,1018);
+    assert.equal(details.estimatedWeeklyRateKg,null);
+    assert.equal(details.curve.length,1);
+    assert.equal((await report(userId,flat.assessmentId)).details.estimatedWeeklyRateKg,0);
+    console.log("Rollback, retry and intake floor passed");
     console.log("Submission validation, duplicate submit, edit race and maintenance passed");
   } finally {
     await db.$disconnect();

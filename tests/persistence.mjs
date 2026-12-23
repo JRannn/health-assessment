@@ -30,11 +30,17 @@ export async function exercise(seeds) {
     const initial = await call(start);
     assert.equal(initial.status,201);
     for(const flag of ["HttpOnly","SameSite=Lax","Secure","Max-Age=2592000"]) assert.ok(initial.cookie.includes(flag));
-    const {sessionId,currentAssessment:{id}} = initial.data;
+    const {currentAssessment:{id}} = initial.data;
     const auth = {cookie:initial.cookie.split(";")[0]};
+    const sessionId = auth.cookie.slice("sid=".length);
     const tokenHash = createHash("sha256").update(sessionId).digest("hex");
     const session = await db.session.findUniqueOrThrow({where:{tokenHash}});
     const again = await call(start,auth);
+    for(const response of [initial,again,await call(current,auth),await call(current,{authorization:"Bearer "+sessionId})]){
+      assert.ok([200,201].includes(response.status));
+      assert.ok(!("sessionId" in response.data));
+      assert.ok(!JSON.stringify(response.data).includes(sessionId));
+    }
     assert.equal(again.status,200);
     assert.equal(again.data.currentAssessment.id,id);
     assert.equal(await db.session.count({where:{userId:session.userId}}),1);

@@ -35,12 +35,12 @@ export async function sessionResponse(req: Request, create: boolean) {
     if (!create || !(e instanceof ApiError) || e.status!==401 || req.headers.has("authorization")) throw e;
   }
   if (identity) {
-    const {session:{userId,expiresAt},token} = identity;
+    const {session:{userId,expiresAt}} = identity;
     const [assessment,access] = await Promise.all([
       db.assessment.findFirstOrThrow({where:{userId},orderBy:[{status:"asc"},{createdAt:"desc"},{id:"desc"}]}),
       subscription(userId),
     ]);
-    return Response.json({sessionId:token,expiresAt,currentAssessment:progress(assessment),subscription:access});
+    return Response.json({expiresAt,currentAssessment:progress(assessment),subscription:access});
   }
   const token = "ses_"+randomBytes(32).toString("base64url");
   const ttl = Number(process.env.SESSION_TTL_DAYS || 30)*86400;
@@ -50,7 +50,7 @@ export async function sessionResponse(req: Request, create: boolean) {
     data:{sessions:{create:{tokenHash:digest(token),expiresAt}},assessments:{create:[{}]}},
     include:{assessments:true},
   });
-  return Response.json({sessionId:token,expiresAt,currentAssessment:progress(user.assessments[0]),
+  return Response.json({expiresAt,currentAssessment:progress(user.assessments[0]),
     subscription:{active:false,startsAt:null,planCode:null,expiresAt:null}},
     {status:201,headers:{"Set-Cookie":sidCookie(token,ttl)}});
 }

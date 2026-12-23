@@ -17,6 +17,20 @@ export function recordPayment(session: Session, planCode: string, eventId: strin
       where: { id: session.id, userId, tokenHash: session.tokenHash, revokedAt: null, expiresAt: { gt: now } },
     });
     if (!live) throw new ApiError(401, "SESSION_EXPIRED", "会话已失效");
+    // The per-user lock serializes retries even after a plan is retired.
+    const previous = await tx.paymentEvent.findUnique({ where: { eventId } });
+    if (previous) {
+      if (previous.userId !== userId || previous.planCode !== planCode) {
+        throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "该支付事件与当前购买信息不一致");
+      }
+      const original = await tx.subscription.findUniqueOrThrow({
+        where: { paymentEventId: previous.id }, select: receiptFields,
+      });
+      return {
+        receipt: { eventId, paymentEventId: previous.id, status: previous.status, idempotent: true, subscription: original },
+        sessionExpiry: live.expiresAt,
+      };
+    }
     const plan = await tx.plan.findFirst({ where: { code: planCode, isActive: true } });
     if (!plan) throw new ApiError(404, "PLAN_NOT_FOUND", "套餐不存在或已下架");
 
@@ -25,17 +39,11 @@ export function recordPayment(session: Session, planCode: string, eventId: strin
       data: [{ eventId, userId, planCode, amountCents: plan.priceCents, currency: plan.currency }],
       skipDuplicates: true,
     });
-    const event = await tx.paymentEvent.findUniqueOrThrow({ where: { eventId } });
-    if (event.userId !== userId || event.planCode !== planCode) {
+    if (!created.count) {
       throw new ApiError(409, "IDEMPOTENCY_CONFLICT", "该支付事件与当前购买信息不一致");
     }
+    const event = await tx.paymentEvent.findUniqueOrThrow({ where: { eventId } });
     const receipt = { eventId, paymentEventId: event.id, status: event.status };
-    if (!created.count) {
-      const original = await tx.subscription.findUniqueOrThrow({
-        where: { paymentEventId: event.id }, select: receiptFields,
-      });
-      return { receipt: { ...receipt, idempotent: true, subscription: original }, sessionExpiry: live.expiresAt };
-    }
 
     const current = await subscription(userId, now, tx);
     const expiresAt = new Date(+(current.expiresAt ?? now) + plan.durationDays * 86400000);

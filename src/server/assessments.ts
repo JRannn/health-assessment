@@ -1,3 +1,5 @@
+import { calculatePlan } from "../domain/algorithm/index.ts";
+import { assessmentInputSchema, HealthEvaluationError } from "../shared/health.ts";
 import { Prisma, type Assessment } from "@prisma/client";
 import { isDeepStrictEqual } from "node:util";
 import { stepsFor, targetAfterEdit, type Patch } from "../shared/questionnaire/index.ts";
@@ -14,15 +16,42 @@ export function answers(a: Assessment) {
   };
 }
 
-export function progress(a: Assessment) {
+export function completion(a: Assessment) {
   const values = {goal:a.primaryGoal,gender:a.gender,age:a.age,height:a.heightCm,
     weight:a.currentWeightKg,target_weight:a.targetWeightKg,activity:a.activityLevel};
   const steps = stepsFor(a.primaryGoal ?? undefined).map(key => ({key,completed:values[key] !== null}));
   const completedSteps = steps.filter(s => s.completed).map(s => s.key);
   const nextStep = steps.find(s => !s.completed)?.key ?? null;
+  return {steps,completedSteps,nextStep};
+}
+
+function validationCode(a: Assessment) {
+  const parsed = assessmentInputSchema.safeParse(answers(a));
+  if (!parsed.success) return "VALIDATION_ERROR";
+  try {
+    calculatePlan(parsed.data);
+    return null;
+  } catch (error) {
+    if (!(error instanceof HealthEvaluationError)) throw error;
+    return error.code;
+  }
+}
+
+export function progress(a: Assessment) {
+  const {steps,completedSteps,nextStep} = completion(a);
+  const complete = a.status === "in_progress" && nextStep === null;
+  // Send only feasibility codes, never computed report values, before submission.
+  const activityIssues: Record<string,string> = {};
+  if (complete || (a.status === "in_progress" && nextStep === "activity")) {
+    for (const activityLevel of assessmentInputSchema.shape.activityLevel.options) {
+      const code = validationCode({...a,activityLevel});
+      if (code) activityIssues[activityLevel] = code;
+    }
+  }
+  const issue = complete && a.activityLevel ? activityIssues[a.activityLevel] ?? null : null;
   return {
     id:a.id, status:a.status, version:a.version, nextStep, completedSteps,
-    canSubmit:a.status === "in_progress" && nextStep === null,
+    canSubmit:complete && !issue, validationCode:issue, activityIssues,
     progress:{completed:completedSteps.length,total:steps.length},steps,
   };
 }

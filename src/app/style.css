@@ -259,3 +259,13 @@ article{border-radius:22px;box-shadow:none}
 /* Keep vertical touch movement under panel control, including the intro. */
 html:has(.scrollRail){touch-action:pan-x pinch-zoom;overscroll-behavior-y:none}
 .landing:has(.scrollRail) .ruler,.landing:has(.scrollRail) .advance{touch-action:pinch-zoom}
+.welcome{position:relative}
+.scrollCue{display:block;margin:16px auto 0;color:var(--green);font-size:13px;letter-spacing:.08em}
+.scrollCue:hover{text-decoration:underline}
+.demoData{display:flex;align-items:flex-end;padding:6% 5%}
+.results{scroll-margin-top:calc(var(--bar) + 6px)}
+@media(max-width:600px){
+  .privacy,.sheetTitle span:last-child,.advance span:last-child{font-size:12px}
+  .sheetTitle{gap:8px;letter-spacing:0}
+  .sheetTitle span:last-child{text-align:right;line-height:1.35}
+}

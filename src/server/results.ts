@@ -51,12 +51,15 @@ export async function report(userId: string, assessmentId: string) {
       curvePoints: { orderBy: { dayOffset: "asc" }, select: { dayOffset: true, onDate: true, weightKg: true } },
     },
   });
+  // Preserve the stored arithmetic, but do not present a surplus as a maintenance prediction.
+  const maintenanceFloorApplied = assessment.primaryGoal === "maintain_weight" && full.dailyAdjustmentKcal > 0;
   return {
     ...common, access: "full", upgradeRequired: false,
     details: {
       bmrKcal: full.bmrKcal, tdeeKcal: full.tdeeKcal, dailyKcal: full.dailyKcal,
       dailyAdjustmentKcal: full.dailyAdjustmentKcal,
-      estimatedWeeklyRateKg: full.estimatedWeeklyRateKg.toNumber(), durationDays: full.durationDays,
+      maintenanceFloorApplied,
+      estimatedWeeklyRateKg: maintenanceFloorApplied ? null : full.estimatedWeeklyRateKg.toNumber(), durationDays: full.durationDays,
       curve: full.curvePoints.map(p => ({ dayOffset: p.dayOffset, date: day(p.onDate), weightKg: p.weightKg.toNumber() })),
     },
     methodology: {
