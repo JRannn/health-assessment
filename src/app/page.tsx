@@ -58,6 +58,8 @@ function Membership({start,busy}:{start:()=>void;busy:boolean}){
 
 export default function Home(){
   const [draft,update] = useState<Draft>();
+  const scrollChange=useRef(false);
+  const [fraction,setFraction]=useState(0);
   const [step,go] = useState<Step>();
   const [report,show] = useState<Report>();
   const [plan,offer] = useState<Plan>();
@@ -102,7 +104,8 @@ export default function Home(){
   },[]);
   useEffect(()=>{
     if(report)document.querySelector(".reportBody")?.scrollIntoView();
-    else window.scrollTo(0,0);
+    else if(!scrollChange.current)window.scrollTo(0,0);
+    scrollChange.current=false;
   },[step,report]);
 
   function start(){
@@ -138,6 +141,7 @@ export default function Home(){
         // Cancel dependent edits and restore the failed input for retry.
         update({...base,answers});
         setLeaving(undefined);
+        setFraction(0);
         go(step);
         const code=e instanceof Failure?e.code:"NETWORK";
         warn({code,text:messages[code]??"此题未能保存，请重试。后续填写的内容需要重新确认。"});
@@ -192,7 +196,8 @@ export default function Home(){
   const [leaving,setLeaving]=useState<Step>();
   function changeStep(next:Step){
     if(next===step)return;
-    setLeaving(step);
+    setLeaving(scrollChange.current?undefined:step);
+    setFraction(0);
     warn({code:"",text:""});
     go(next);
   }
@@ -201,6 +206,61 @@ export default function Home(){
     const timer=setTimeout(()=>setLeaving(undefined),570);
     return ()=>clearTimeout(timer);
   },[leaving]);
+  useEffect(()=>{
+    if(!step||busy)return;
+    const stack=document.querySelector<HTMLElement>(".stack");
+    if(!stack)return;
+    let distance=0, length=0;
+    function move(event:WheelEvent|TouchEvent,delta:number){
+      if(!delta||!event.cancelable)return;
+      const body=stack?.querySelector<HTMLElement>(".quiz .sheetBody");
+      const form=body?.querySelector<HTMLFormElement>("form[data-ready=true]");
+      const next=stack?.querySelector(".advance");
+      const prev=stack?.querySelector<HTMLButtonElement>(".sheet:has(+ .quiz) .sheetTitle:enabled");
+      if(!body)return;
+      if(!distance){
+        if(delta>0&&(!form||!next||next.getBoundingClientRect().top>=innerHeight))return;
+        if(delta<0&&(!prev||window.scrollY>1))return;
+        length=Math.max(1,body.firstElementChild!.scrollHeight);
+      }
+      event.preventDefault();
+      // Reverse the same movement before starting a different transition.
+      distance=distance*(distance+delta)<0?0:distance+delta;
+      if(distance>0&&!form)distance=0;
+      if(Math.abs(distance)<length){
+        setFraction(distance/length);
+        return;
+      }
+      scrollChange.current=true;
+      setFraction(0);
+      if(distance>0)form?.requestSubmit();
+      else prev?.click();
+      distance=0;
+    }
+    function wheel(e:WheelEvent){
+      if(e.ctrlKey||e.metaKey||e.shiftKey||Math.abs(e.deltaX)>=Math.abs(e.deltaY))return;
+      move(e,e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1));
+    }
+    let touch:Touch|undefined;
+    function startTouch(e:TouchEvent){
+      touch=e.touches.length===1&&!(e.target as Element).closest(".ruler,input")?e.touches[0]:undefined;
+    }
+    function drag(e:TouchEvent){
+      if(!touch||e.touches.length!==1)return;
+      const point=e.touches[0];
+      if(Math.abs(point.clientY-touch.clientY)>Math.abs(point.clientX-touch.clientX))
+        move(e,touch.clientY-point.clientY);
+      touch=point;
+    }
+    window.addEventListener("wheel",wheel,{passive:false});
+    stack.addEventListener("touchstart",startTouch,{passive:true});
+    stack.addEventListener("touchmove",drag,{passive:false});
+    return ()=>{
+      window.removeEventListener("wheel",wheel);
+      stack.removeEventListener("touchstart",startTouch);
+      stack.removeEventListener("touchmove",drag);
+    };
+  },[step,busy]);
   const welcome=!step&&!report;
 
   return <main className="landing">
@@ -219,6 +279,8 @@ export default function Home(){
       {route.map((item,i)=>{
         const answer=summary(item,draft.answers);
         const current=item===step;
+        const preview=!!fraction&&i===index+Math.sign(fraction);
+        const share=current?1-Math.abs(fraction):preview?Math.abs(fraction):0;
         const advance=!!step&&i===index+1;
         const editable=!!step&&i<index&&!!answer;
         return <section key={item} className={"sheet"+(current?" quiz":"")}>
@@ -227,10 +289,10 @@ export default function Home(){
             onClick={editable?()=>changeStep(item):undefined}
             aria-expanded={current}>
             <span>STEP 0{i+1}　·　{labels[item]}</span>
-            <span>{advance?<><span className="pending">请先完成上题</span><span className="ready">点击继续 →</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
+            <span>{advance?<><span className="pending">请先完成上题</span><span className="ready">下滑或点击继续 ↓</span></>:answer&&!current?answer+(editable?"　编辑":""):""}</span>
           </button>
-          <div className="sheetBody" inert={!current}><div>
-          {(current||leaving===item)&&<div className="panel">
+          <div className="sheetBody" style={fraction?{gridTemplateRows:share+"fr",transition:"none"}:undefined} inert={!current}><div>
+          {(current||preview||leaving===item)&&<div className="panel">
             <div aria-busy={!!busy}>
               {busy==="正在生成报告"?<div role="status"><h1>正在生成报告…</h1><p>正在计算健康基线和目标进度。</p></div>:
             <Question answers={draft.answers} step={item} send={save} busy={!!busy||!current} last={item==="activity"} active={current}/>}

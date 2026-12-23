@@ -239,7 +239,7 @@ article{border-radius:22px;box-shadow:none}
 .sheetBody>div{min-height:0;overflow:hidden}
 .quiz .sheetBody{grid-template-rows:1fr}
 @media(prefers-reduced-motion:no-preference){
- .sheetBody{transition:grid-template-rows .55s cubic-bezier(.22,.68,.28,1)}
+ .stack:has(.sheetBody[inert] .panel) .sheetBody{transition:grid-template-rows .55s cubic-bezier(.22,.68,.28,1)}
  .restart svg{transition:transform .4s}
  .restart:hover svg{transform:rotate(-55deg)}
 }
